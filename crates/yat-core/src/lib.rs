@@ -3,10 +3,12 @@
 pub mod action;
 pub mod app;
 pub mod archive;
+pub mod compute;
 pub mod doc;
 pub mod format;
 pub mod inputs;
 pub mod jsonc;
 pub mod league;
 pub mod load;
+pub mod time;
 pub mod views;

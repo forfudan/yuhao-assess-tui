@@ -6,10 +6,16 @@
 裝好之後有兩個名字：`yuhao-assess-tui`，與好打的 `yat`。
 
 ```
-yat                       # 比較自帶的 28 個方案
-yat 我的方案.json          # 再加上網站「匯出方案」得到的檔，標成「本地」
-yat --shot=120x40         # 不開終端，畫一幀印出來
+yat                                   # 比較自帶的 28 個方案
+yat 我的方案.json                      # 再加上網站「匯出方案」得到的檔，標成「本地」
+yat 碼表.txt --scheme=配置.jsonc       # 現算這張碼表的六項測評與連續當量，標成「重算」
+yat --scheme-template > 配置.jsonc     # 一份方案配置模板
+yat --shot=120x40                     # 不開終端，畫一幀印出來
 ```
+
+碼表的方案配置與網站 CLI 同形（元數據、方案參數、碼表元數據），也可以放在碼表旁邊同名的
+`.jsonc`。算法是 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics) 那一份，與網站逐位相同；
+算一個方案約一秒。重算的結果只在這一次打開裏，不寫回任何檔。
 
 ## 按鍵
 
@@ -48,7 +54,8 @@ yat --shot=120x40         # 不開終端，畫一幀印出來
 ## 數據
 
 二進制自帶網站的方案存檔（`data/`），壓縮後打進去，不聯網。終端版只讀存檔、不重算，
-所以數字與網站逐字相同；它也從不寫回存檔。
+所以數字與網站逐字相同；它也從不寫回存檔。重算碼表要的字頻、字集、當量表與語料也一併帶着，
+碼表本身不帶。
 
 更新存檔：`scripts/sync-data.sh`（從旁邊的 `yuhao-assess` 倉照抄）。
 
@@ -84,8 +91,14 @@ It installs under two names: `yuhao-assess-tui`, and `yat` for typing.
 ```
 yat                       # compare the 28 built-in schemes
 yat my-scheme.json        # add a scheme exported from the website, marked as local
+yat table.txt --scheme=config.jsonc   # compute all seven analyses from a code table
 yat --shot=120x40         # draw one frame to stdout, no terminal needed
 ```
+
+A code table's scheme config has the website CLI's shape (`--scheme-template` prints one) and may
+also sit beside the table under the same name. The algorithms are
+[yuhao-metrics](https://github.com/forfudan/yuhao-metrics), bit-identical to the website; a scheme
+takes about a second. Results live only in that session and are never written back.
 
 Press `1`–`4` to switch panels, `hjkl` to move, `s` to sort the column under the cursor, `f` to
 change the frequency source, `t` for full/short codes and `?` for every key.

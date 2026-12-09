@@ -51,3 +51,106 @@ pub fn local(path: &std::path::Path) -> Result<Scheme, String> {
         archive,
     })
 }
+
+/// 碼表檔的副檔名（網站 CLI 認的那幾種）。
+pub fn is_code_table(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        yuhao_metrics_core::table_text::SUPPORTED_EXTENSIONS
+            .contains(&e.to_ascii_lowercase().as_str())
+    })
+}
+
+/// 碼表的方案配置：給了 `--scheme` 就用它，否則找碼表旁邊同名的 `.jsonc`／`.json`。
+pub fn config_for(
+    table: &std::path::Path,
+    given: Option<&std::path::Path>,
+) -> Result<serde_json::Value, String> {
+    let path = match given {
+        Some(p) => p.to_path_buf(),
+        None => ["jsonc", "json"]
+            .iter()
+            .map(|e| table.with_extension(e))
+            .find(|p| p.is_file())
+            .ok_or_else(|| {
+                format!(
+                    "{} 沒有方案配置：用 --scheme=配置.jsonc 指定，或在旁邊放一份同名的 .jsonc（--scheme-template 印一份模板）",
+                    table.display()
+                )
+            })?,
+    };
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}：{e}", path.display()))?;
+    let v = crate::jsonc::parse(&text).map_err(|e| format!("{}：{e}", path.display()))?;
+    if !v.is_object() {
+        return Err(format!("{}：方案配置頂層要是 JSON 物件", path.display()));
+    }
+    Ok(v)
+}
+
+/// 現算一個碼表，成為「重算」來源的方案。
+pub fn computed(
+    table: &std::path::Path,
+    config: &serde_json::Value,
+    inputs: &crate::inputs::Inputs,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Scheme, String> {
+    let bytes = std::fs::read(table).map_err(|e| format!("{}：{e}", table.display()))?;
+    let raw = crate::compute::assess(&bytes, config, inputs, progress)
+        .map_err(|e| format!("{}：{e}", table.display()))?;
+    let archive = Archive { raw };
+    let stem = table
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let name = archive
+        .meta("方案名")
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .unwrap_or(stem.clone());
+    let key = archive
+        .meta("標識符")
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+        .unwrap_or(stem);
+    Ok(Scheme {
+        key,
+        name,
+        group: "重算".into(),
+        origin: Origin::Computed(table.display().to_string()),
+        archive,
+    })
+}
+
+/// 方案配置模板（同網站 CLI 的 `generateSchemeTemplate`，去掉時間戳）。
+pub const SCHEME_TEMPLATE: &str = r#"{
+  // 方案元數據
+  "元數據": {
+    // 方案名稱，如「靈明」
+    "方案名": "",
+    // 唯一標識符，如「yuhao-ling」
+    "標識符": "",
+    "作者": "",
+    "版本": "1.0.0",
+    "官網": "",
+    "描述": "",
+    // 標籤列表，如 ["形碼", "前綴碼", "四碼限長"]
+    "標籤": [],
+    "碼表下載鏈接": ""
+  },
+  // 方案參數
+  "方案參數": {
+    // 最大編碼長度，如 4 或 5
+    "最大碼長": 4,
+    // 編碼終止指示符列表，如 ["a", "o", "e", "i", "u", "_"]
+    "編碼終止指示符列表": [],
+    // 選重鍵：第二重、第三重按什麼鍵（不寫就是 ; 與 '）
+    "選重鍵表": { "2": ";", "3": "'" }
+  },
+  // 碼表元數據
+  "碼表元數據": {
+    // 碼表列分隔符：製表符、空格、逗號、分號
+    "分隔符": "製表符",
+    // 碼表第一列的含義：字符、編碼
+    "第一列類型": "字符"
+  }
+}
+"#;

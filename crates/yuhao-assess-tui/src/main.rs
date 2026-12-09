@@ -12,13 +12,17 @@ yuhao-assess-tui — 宇浩測評的終端版
   yuhao-assess-tui [選項] [方案.json …]
 
   不帶檔：比較二進制自帶的方案存檔（與宇浩測評網站的內置方案同一份）。
-  帶檔：再加上這幾份方案 JSON（網站「匯出方案」得到的那種），標成「本地」。
+  方案.json：再加上這幾份方案存檔（網站「匯出方案」得到的那種），標成「本地」。
+  碼表.txt（.tsv .csv .yaml）：現算六項測評與連續當量，標成「重算」；
+    方案配置用 --scheme 給，或放在碼表旁邊同名的 .jsonc／.json。不寫回任何檔。
 
 選項：
   --shot=寬x高        不開終端，畫一幀印到標準輸出（如 --shot=120x40）
   --keys=按鍵         配合 --shot，先按這些鍵（\\{tab} \\{enter} \\{esc} \\{c-d} …）
   --ambiguous=MODE    歧義寬度的字：auto（問終端，默認）／wide／narrow
-  --data-dir=目錄     改讀這個目錄的 schemes.json 與 schemes/*.json
+  --scheme=配置       碼表的方案配置（JSONC：與存檔同形，少「測評結果」）
+  --scheme-template   印一份方案配置模板
+  --data-dir=目錄     改讀這個目錄的 schemes.json、schemes/*.json 與 assess/*
                       （也可以設環境變量 YAT_DATA_DIR）
   -V, --version       版本
   -h, --help          這一段
@@ -31,6 +35,7 @@ struct Args {
     keys: String,
     ambiguous: String,
     data_dir: Option<PathBuf>,
+    scheme: Option<PathBuf>,
     files: Vec<PathBuf>,
 }
 
@@ -40,6 +45,7 @@ fn parse_args() -> Result<Option<Args>, String> {
         keys: String::new(),
         ambiguous: "auto".into(),
         data_dir: std::env::var_os("YAT_DATA_DIR").map(PathBuf::from),
+        scheme: None,
         files: Vec::new(),
     };
     for arg in std::env::args().skip(1) {
@@ -64,6 +70,11 @@ fn parse_args() -> Result<Option<Args>, String> {
                 return Err(format!("--ambiguous 只認 auto／wide／narrow，不認 {v}"));
             }
             a.ambiguous = v.to_string();
+        } else if arg == "--scheme-template" {
+            print!("{}", yat_core::load::SCHEME_TEMPLATE);
+            return Ok(None);
+        } else if let Some(v) = arg.strip_prefix("--scheme=") {
+            a.scheme = Some(PathBuf::from(v));
         } else if let Some(v) = arg.strip_prefix("--data-dir=") {
             a.data_dir = Some(PathBuf::from(v));
         } else if arg.starts_with('-') {
@@ -84,9 +95,38 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let fetch = |name: &str| match &args.data_dir {
+        Some(dir) => std::fs::read(dir.join(name)).ok(),
+        None => yat_data::file(name),
+    };
     let mut schemes = Vec::new();
+    let mut inputs = None;
     for f in &args.files {
-        match yat_core::load::local(f) {
+        let loaded = if yat_core::load::is_code_table(f) {
+            // 重算的輸入只在真有碼表時纔解。
+            if inputs.is_none() {
+                match yat_core::inputs::load(fetch) {
+                    Ok(i) => inputs = Some(i),
+                    Err(e) => {
+                        eprintln!("yuhao-assess-tui: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            let started = std::time::Instant::now();
+            yat_core::load::config_for(f, args.scheme.as_deref()).and_then(|config| {
+                yat_core::load::computed(f, &config, inputs.as_ref().unwrap(), &mut |step| {
+                    eprintln!(
+                        "[{:>5.1}s] {}：{step}",
+                        started.elapsed().as_secs_f64(),
+                        f.display()
+                    );
+                })
+            })
+        } else {
+            yat_core::load::local(f)
+        };
+        match loaded {
             Ok(s) => schemes.push(s),
             Err(e) => {
                 eprintln!("yuhao-assess-tui: {e}");
@@ -94,10 +134,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    let builtin = match &args.data_dir {
-        Some(dir) => yat_core::load::builtin(|name| std::fs::read(dir.join(name)).ok()),
-        None => yat_core::load::builtin(yat_data::file),
-    };
+    let builtin = yat_core::load::builtin(fetch);
     match builtin {
         Ok(b) => schemes.extend(b),
         Err(e) => {
