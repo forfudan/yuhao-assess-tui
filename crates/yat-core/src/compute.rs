@@ -519,19 +519,35 @@ fn continuous(
         .map_err(|e| format!("連續文本當量：{e:?}"))
         .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string()))
     };
+    // 五份字頻各自獨立、各從同一個種子起，分線程算，結果與順序算逐位相同。
+    let per_frequency: Vec<_> = std::thread::scope(|scope| {
+        let handles: Vec<_> = inputs
+            .ordered
+            .iter()
+            .map(|f| {
+                let (full, short) = (&full, &short);
+                scope.spawn(move || {
+                    short_code_tier_equivalents(
+                        &inputs.corpus,
+                        full,
+                        short,
+                        f,
+                        params.max_code_length,
+                        &inputs.equiv,
+                        &params.selection_keys,
+                        &options,
+                    )
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("連續當量的線程"))
+            .collect()
+    });
     let mut tiers = Map::new();
-    for (name, f) in FREQUENCY_NAMES.iter().zip(&inputs.ordered) {
-        let list = short_code_tier_equivalents(
-            &inputs.corpus,
-            &full,
-            &short,
-            f,
-            params.max_code_length,
-            &inputs.equiv,
-            &params.selection_keys,
-            &options,
-        )
-        .map_err(|e| format!("連續文本當量：{e:?}"))?;
+    for (name, list) in FREQUENCY_NAMES.iter().zip(per_frequency) {
+        let list = list.map_err(|e| format!("連續文本當量：{e:?}"))?;
         let mut per = Map::new();
         for ts in list {
             per.insert(
