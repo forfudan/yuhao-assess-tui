@@ -133,6 +133,24 @@ pub struct Details {
     pub selections: Vec<[Vec<Selection>; 2]>,
     /// 「到CJK擴J」那一行最大候選的每個編碼，與它上面的字（碼表次序）。
     pub crowded: Vec<(String, Vec<String>)>,
+    /// `[字頻][0 全碼，1 全部簡碼]` 的當量分佈：1.0 到 2.1，每 0.1 一檔
+    /// （網站速度當量頁點當量數值看到的那一張）。
+    pub equivalence: Vec<[Vec<yuhao_metrics_core::equivalence::EquivBucket>; 2]>,
+    /// `[字頻]` 的當量例字：按加權當量差的絕對值降序，留前 [`SELECTIONS_KEPT`] 個。
+    pub examples: Vec<Vec<Example>>,
+}
+
+/// 一個當量例字（網站速度當量頁點字頻來源看到的那一行）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Example {
+    pub character: String,
+    pub full: String,
+    pub short: String,
+    pub full_equivalent: f64,
+    pub short_equivalent: f64,
+    pub frequency: f64,
+    /// （簡碼當量 − 全碼當量）× 字頻。
+    pub weighted_difference: f64,
 }
 
 pub fn assess(
@@ -338,11 +356,15 @@ pub fn assess(
     }
     archive["元數據"]["更新時間"] = json!(now);
     archive["測評結果"] = Value::Object(results);
-    let details = details(&t, inputs);
+    let details = details(&t, &params, inputs);
     Ok(Assessed { archive, details })
 }
 
-fn details(t: &yuhao_metrics_core::table_text::DerivedTables, inputs: &Inputs) -> Details {
+fn details(
+    t: &yuhao_metrics_core::table_text::DerivedTables,
+    params: &Params,
+    inputs: &Inputs,
+) -> Details {
     use yuhao_metrics_core::duplicate::non_first_duplicates;
     let pick = |table: &CodeTable, f| -> Vec<Selection> {
         non_first_duplicates(table, f, CandidateOrder::ByFrequency)
@@ -360,6 +382,30 @@ fn details(t: &yuhao_metrics_core::table_text::DerivedTables, inputs: &Inputs) -
         .frequencies
         .iter()
         .map(|f| [pick(&t.full, f), pick(&t.short, f)])
+        .collect();
+    let selection_keys = &params.selection_keys;
+    let normalization = CodeNormalization::with_selection_keys(selection_keys.clone());
+    let equivalence = inputs
+        .frequencies
+        .iter()
+        .map(|f| {
+            let dist = |table: &CodeTable| {
+                let pairs =
+                    yuhao_metrics_core::equivalence::pair_frequencies(table, f, &normalization);
+                yuhao_metrics_core::equivalence::equivalent_distribution(
+                    &pairs,
+                    &inputs.equiv,
+                    (1.0, 2.1),
+                    0.1,
+                )
+            };
+            [dist(&t.full_with_selection), dist(&t.short_with_selection)]
+        })
+        .collect();
+    let examples = inputs
+        .frequencies
+        .iter()
+        .map(|f| examples(t, f, selection_keys, &inputs.equiv))
         .collect();
     let all = CumulativeCharset::ALL[CumulativeCharset::ALL.len() - 1];
     let crowded = maximum_candidates(&t.full, |c| all.contains(c, Some(&inputs.charsets)))
@@ -381,7 +427,68 @@ fn details(t: &yuhao_metrics_core::table_text::DerivedTables, inputs: &Inputs) -
     Details {
         selections,
         crowded,
+        equivalence,
+        examples,
     }
+}
+
+/// 一個碼的平均碼對當量，查不到的碼對不計（網站速度當量頁 `顯示當量例字`）。
+fn mean_pair_equivalent(code: &str, equiv: &yuhao_metrics_core::equivalence::EquivTable) -> f64 {
+    let chars: Vec<char> = code.chars().collect();
+    let (mut sum, mut n) = (0.0, 0usize);
+    for w in chars.windows(2) {
+        let pair: String = w.iter().collect();
+        if let Some(v) = equiv.get(&pair) {
+            sum += v;
+            n += 1;
+        }
+    }
+    if n > 0 {
+        sum / n as f64
+    } else {
+        0.0
+    }
+}
+
+fn examples(
+    t: &yuhao_metrics_core::table_text::DerivedTables,
+    f: &yuhao_metrics_core::Frequency,
+    keys: &SelectionKeys,
+    equiv: &yuhao_metrics_core::equivalence::EquivTable,
+) -> Vec<Example> {
+    use yuhao_metrics_core::equivalence::replace_selection_key;
+    let mut out: Vec<Example> = t
+        .full_with_selection
+        .iter()
+        .filter_map(|e| {
+            let freq = f.get(&e.character).copied().filter(|x| *x > 0.0)?;
+            let full = replace_selection_key(e.codes.first()?, keys);
+            let short = replace_selection_key(
+                t.short_with_selection.get(&e.character)?.codes.first()?,
+                keys,
+            );
+            let (fe, se) = (
+                mean_pair_equivalent(&full, equiv),
+                mean_pair_equivalent(&short, equiv),
+            );
+            Some(Example {
+                character: e.character.clone(),
+                full,
+                short,
+                full_equivalent: fe,
+                short_equivalent: se,
+                frequency: freq,
+                weighted_difference: (se - fe) * freq,
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        b.weighted_difference
+            .abs()
+            .total_cmp(&a.weighted_difference.abs())
+    });
+    out.truncate(SELECTIONS_KEPT);
+    out
 }
 
 /// 每個字取第一個碼（網站 `構建字符按鍵映射` 取 `碼表.get(字)?.[0]`）。

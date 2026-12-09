@@ -150,7 +150,7 @@ fn every_view_builds_for_every_scheme() {
         views::static_duplicates(x);
         views::dynamic_selection(x, 0, false);
         views::maximum_candidates(x);
-        views::speed_equivalent(x);
+        views::speed_equivalent(x, 0, false);
         views::short_code_efficiency(x);
         views::heatmap(x, false, true);
         views::heatmap(x, true, false);

@@ -420,7 +420,7 @@ impl App {
                 views::dynamic_selection(s, self.frequency, self.code == Code::Short)
             }
             Analysis::Candidates => views::maximum_candidates(s),
-            Analysis::Speed => views::speed_equivalent(s),
+            Analysis::Speed => views::speed_equivalent(s, self.frequency, self.code == Code::Short),
             Analysis::ShortCode => views::short_code_efficiency(s),
             Analysis::Heatmap => views::heatmap(s, self.code == Code::Short, self.punctuation),
             Analysis::Continuous => views::continuous(
