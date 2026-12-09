@@ -47,7 +47,8 @@ fn main() {
     std::fs::write(out.join("data.rs"), body).expect("寫 data.rs");
 }
 
-/// 重算六項指標要的輸入（網站 `public/data` 與 `public/settings` 原樣照抄）。
+/// 重算要的輸入（網站 `public/data`、`public/settings`、`public/texts` 原樣照抄）：
+/// 字頻、字集、當量表，與連續當量的語料。
 const ASSESS: &[&str] = &[
     "charAbsoluteFrequencySC.json",
     "charAbsoluteFrequencyTC.json",
@@ -55,6 +56,7 @@ const ASSESS: &[&str] = &[
     "charAbsoluteFrequencyGuji.json",
     "charsets.json",
     "equivTable.json",
+    "literature.txt",
 ];
 
 /// `{"schemes":[{"key":"…"}, …]}` 裏的每個 `key`，照原序。

@@ -33,7 +33,11 @@ mod tests {
         assert_eq!(n, 28);
         for name in super::names() {
             let bytes = super::file(name).unwrap_or_else(|| panic!("{name} 解不開"));
-            assert_eq!(bytes.first(), Some(&b'{'), "{name}");
+            if name.ends_with(".json") {
+                assert_eq!(bytes.first(), Some(&b'{'), "{name}");
+            } else {
+                assert!(std::str::from_utf8(&bytes).is_ok(), "{name} 不是 UTF-8");
+            }
         }
     }
 }
