@@ -1,4 +1,4 @@
-//! 狀態 → 畫面。這裏不改狀態，只有 `main_height` 寫回去給翻半頁用。
+//! 狀態 → 畫面。只寫回畫了纔知道的東西：各欄的高度、夾好的捲動位置。
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -77,10 +77,11 @@ fn cursor_row(buf: &mut Buffer, inner: Rect, y: u16, text: &Line, focused: bool)
     );
 }
 
-fn schemes(buf: &mut Buffer, app: &App, rect: Rect) {
+fn schemes(buf: &mut Buffer, app: &mut App, rect: Rect) {
     let foot = format!("{}/{}", app.scheme + 1, app.schemes.len());
     let inner = panel(buf, app, rect, Panel::Schemes, "方案", Some(foot));
     let h = inner.height as usize;
+    app.panel_heights[0] = h;
     let top = window(app.scheme, app.schemes.len(), h);
     for (i, s) in app.schemes.iter().enumerate().skip(top).take(h) {
         let y = inner.y + (i - top) as u16;
@@ -97,10 +98,11 @@ fn schemes(buf: &mut Buffer, app: &App, rect: Rect) {
     }
 }
 
-fn views(buf: &mut Buffer, app: &App, rect: Rect) {
+fn views(buf: &mut Buffer, app: &mut App, rect: Rect) {
     let inner = panel(buf, app, rect, Panel::Views, "指標", None);
     let rows = view_rows();
     let h = inner.height as usize;
+    app.panel_heights[1] = h;
     let top = window(app.view_row, rows.len(), h);
     for (i, r) in rows.iter().enumerate().skip(top).take(h) {
         let y = inner.y + (i - top) as u16;
@@ -134,23 +136,40 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
             let bins = render::bins_for(inner.width as usize);
             let lines = render::render(&app.doc(a, bins), inner.width as usize);
             let h = inner.height as usize;
-            app.main_height = h;
+            app.panel_heights[2] = h;
             let max_top = lines.len().saturating_sub(h);
             app.main_scroll = app.main_scroll.min(max_top);
-            let foot = (lines.len() > h).then(|| {
-                format!(
+            // 表比主表寬：h/l 左右捲，夾在最寬那一行以內。
+            let widest = lines.iter().map(crate::put::line_width).max().unwrap_or(0);
+            let max_left = widest.saturating_sub(inner.width as usize);
+            app.main_hscroll = app.main_hscroll.min(max_left);
+            let mut foot = Vec::new();
+            if max_left > 0 {
+                let mut arrows = String::new();
+                if app.main_hscroll > 0 {
+                    arrows.push('<');
+                }
+                arrows.push_str(" h/l ");
+                if app.main_hscroll < max_left {
+                    arrows.push('>');
+                }
+                foot.push(arrows);
+            }
+            if lines.len() > h {
+                foot.push(format!(
                     "{}-{}/{}",
                     app.main_scroll + 1,
                     (app.main_scroll + h).min(lines.len()),
                     lines.len()
-                )
-            });
-            if let Some(f) = foot {
+                ));
+            }
+            if !foot.is_empty() {
                 // 再畫一次框，帶上捲動位置。
-                panel(buf, app, rect, Panel::Main, &title, Some(f));
+                panel(buf, app, rect, Panel::Main, &title, Some(foot.join(" ")));
             }
             for (i, l) in lines.iter().skip(app.main_scroll).take(h).enumerate() {
-                put_line(buf, inner.x, inner.y + i as u16, l, inner.width);
+                let l = crate::put::crop(l, app.main_hscroll);
+                put_line(buf, inner.x, inner.y + i as u16, &l, inner.width);
             }
             None
         }
@@ -187,16 +206,20 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) -> Opti
     }
     let footnote =
         "† 出簡不出全 ‡ 選重編碼化：重碼算法不可直接比較，排序時置於末尾。缺字：缺字超過字集 1%。";
-    let notes = wrap(footnote, theme::dim(), inner.width as usize);
-    let body_h = (inner.bottom() - y).saturating_sub(notes.len() as u16 + 1);
+    let mut notes = wrap(footnote, theme::dim(), inner.width as usize);
+    let room = inner.bottom().saturating_sub(y);
+    // 註腳放得下、表身還留得住三行纔畫；矮屏先讓給表。
+    if notes.len() as u16 + 1 + 3 > room {
+        notes.clear();
+    }
+    let body_h = room.saturating_sub(if notes.is_empty() {
+        0
+    } else {
+        notes.len() as u16 + 1
+    });
+    let notes_top = inner.bottom() - notes.len() as u16;
     for (i, n) in notes.iter().enumerate() {
-        put_line(
-            buf,
-            inner.x,
-            inner.bottom() - notes.len() as u16 + i as u16,
-            n,
-            inner.width,
-        );
+        put_line(buf, inner.x, notes_top + i as u16, n, inner.width);
     }
     if body_h < 2 {
         return None;
@@ -292,7 +315,7 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) -> Opti
     };
     y += 1;
     let h = (body_h - 1) as usize;
-    app.main_height = h;
+    app.panel_heights[2] = h;
     let top = window(at, t.rows.len(), h);
     for (i, r) in t.rows.iter().enumerate().skip(top).take(h) {
         let ry = y + (i - top) as u16;
@@ -343,7 +366,7 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) -> Opti
     Some(seat)
 }
 
-fn detail(buf: &mut Buffer, app: &App, rect: Rect) {
+fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
     let inner = panel(buf, app, rect, Panel::Detail, "詳情", None);
     let Some(s) = app.selected() else { return };
     let a = &s.archive;
@@ -405,10 +428,10 @@ fn detail(buf: &mut Buffer, app: &App, rect: Rect) {
         table.push(format!("碼表 {} 字", yat_core::format::grouped(n as i64)));
     }
     if let Some(h) = a.hash() {
-        table.push(format!("哈希 {}", &h[..h.len().min(12)]));
+        table.push(format!("哈希 {}", h.chars().take(12).collect::<String>()));
     }
     if let Some(u) = a.meta("更新時間") {
-        table.push(format!("更新 {}", &u[..u.len().min(10)]));
+        table.push(format!("更新 {}", u.chars().take(10).collect::<String>()));
     }
     if !table.is_empty() {
         lines.extend(wrap(&table.join(" · "), theme::dim(), w));
@@ -419,7 +442,14 @@ fn detail(buf: &mut Buffer, app: &App, rect: Rect) {
         }
     }
     let h = inner.height as usize;
-    let top = app.detail_scroll.min(lines.len().saturating_sub(h));
+    app.panel_heights[3] = h;
+    // 夾好寫回去：不然 `G` 之後要按很多下 `k` 纔看得到動。
+    app.detail_scroll = app.detail_scroll.min(lines.len().saturating_sub(h));
+    let top = app.detail_scroll;
+    if lines.len() > h {
+        let foot = format!("{}-{}/{}", top + 1, (top + h).min(lines.len()), lines.len());
+        panel(buf, app, rect, Panel::Detail, "詳情", Some(foot));
+    }
     for (i, l) in lines.iter().skip(top).take(h).enumerate() {
         put_line(buf, inner.x, inner.y + i as u16, l, inner.width);
     }

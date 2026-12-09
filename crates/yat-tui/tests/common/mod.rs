@@ -4,10 +4,15 @@
 
 use std::path::PathBuf;
 
+/// 自帶方案只讀一次，每個測試拿一份拷貝。
 pub fn app() -> yat_core::app::App {
-    let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
-    let schemes = yat_core::load::builtin(|n| std::fs::read(data.join(n)).ok()).expect("自帶方案");
-    yat_core::app::App::new(schemes)
+    static SCHEMES: std::sync::OnceLock<Vec<yat_core::archive::Scheme>> =
+        std::sync::OnceLock::new();
+    let schemes = SCHEMES.get_or_init(|| {
+        let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        yat_core::load::builtin(|n| std::fs::read(data.join(n)).ok()).expect("自帶方案")
+    });
+    yat_core::app::App::new(schemes.clone())
 }
 
 pub fn check(name: &str, keys: &str, width: u16, height: u16) {

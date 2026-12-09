@@ -192,10 +192,7 @@ pub fn dynamic_selection(s: &Scheme) -> Doc {
 
 // ── 候選個數 ────────────────────────────────────────────────────────────
 
-/// （存檔鍵, 顯示名），照網站本來想要的順序。
-///
-/// 網站那一頁的名字表與順序表寫的是 `CJK擴A`，而存檔鍵是 `到CJK擴A`，於是那十行
-/// 在網站上排在最前、顯示鍵名本身。這裏照它本來的意思排。
+/// （存檔鍵, 顯示名），照網站候選個數頁的順序（`MaximumCandidatesPage.tsx`）。
 const CANDIDATE_ROWS: [(&str, &str); 14] = [
     ("GB2312", "GB2312"),
     ("常用國字", "國字常用"),
@@ -748,6 +745,38 @@ struct Stat<'a>(&'a Value);
 impl Stat<'_> {
     fn f(&self, k: &str) -> f64 {
         num(self.0.get(k)).unwrap_or(f64::NAN)
+    }
+}
+
+/// 連續當量這一頁現在給得出的簡碼檔位（`TIERS` 的下標），沒有分檔時只有「全部」。
+///
+/// 一個數字檔只有在當前方案和參考方案都有時纔出現（網站 `可比較檔位`）。
+pub fn comparable_tiers(s: &Scheme, frequency: &str, reference: Option<&Scheme>) -> Vec<usize> {
+    let tiers_of = |x: &Scheme| {
+        x.archive
+            .result("連續文本當量")
+            .and_then(|c| c.get("簡碼分檔"))
+            .and_then(|v| v.get(frequency))
+            .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()))
+            .cloned()
+    };
+    let Some(cur) = tiers_of(s) else {
+        return vec![TIERS.len() - 1];
+    };
+    let theirs = reference.and_then(tiers_of);
+    let out: Vec<usize> = TIERS
+        .iter()
+        .enumerate()
+        .filter(|(_, k)| {
+            cur.get(**k).is_some()
+                && (reference.is_none() || theirs.as_ref().and_then(|r| r.get(**k)).is_some())
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if out.is_empty() {
+        vec![TIERS.len() - 1]
+    } else {
+        out
     }
 }
 

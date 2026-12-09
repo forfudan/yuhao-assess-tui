@@ -13,6 +13,7 @@ use crate::width::{ambiguous_is_wide, drawn_width, grapheme_width};
 /// 一格：歧義寬的終端自己也把它當兩格，游標已經跳過去了，所以那一格標 `skip`，
 /// 不讓差量輸出往那裏寫字；私用區在一格的終端上，補一個空格。
 pub fn put(buf: &mut Buffer, x: u16, y: u16, s: &str, style: Style, limit: u16) -> u16 {
+    let s = &visible(s);
     let area = buf.area;
     if y < area.y || y >= area.bottom() {
         return 0;
@@ -48,6 +49,50 @@ pub fn put(buf: &mut Buffer, x: u16, y: u16, s: &str, style: Style, limit: u16) 
         used += w;
     }
     used
+}
+
+/// 控制字元（C0、DEL、C1）換成空格。
+///
+/// ⚠️ 存檔是使用者給的檔，名字或描述裏帶 ESC 就是往終端裏送轉義序列：改顏色、
+/// 清屏、改窗口標題、經 OSC 52 寫剪貼板。`\t` `\n` 也一樣換掉，它們會把版面推歪。
+pub fn visible(s: &str) -> std::borrow::Cow<'_, str> {
+    let bad = |c: char| c.is_control();
+    if s.chars().any(bad) {
+        std::borrow::Cow::Owned(s.chars().map(|c| if bad(c) { ' ' } else { c }).collect())
+    } else {
+        std::borrow::Cow::Borrowed(s)
+    }
+}
+
+/// 一行去掉左邊 `offset` 格（橫向捲動）。寬字被切在中間就連它一起去掉，補一個空格。
+pub fn crop(line: &Line, offset: usize) -> Line {
+    if offset == 0 {
+        return line.clone();
+    }
+    let mut skipped = 0;
+    let mut out = Vec::new();
+    for span in line {
+        if skipped >= offset {
+            out.push(span.clone());
+            continue;
+        }
+        let mut kept = String::new();
+        for g in span.text.graphemes(true) {
+            let w = crate::width::grapheme_width(g);
+            if skipped >= offset {
+                kept.push_str(g);
+            } else if skipped + w > offset {
+                kept.push_str(&" ".repeat(skipped + w - offset));
+                skipped += w;
+            } else {
+                skipped += w;
+            }
+        }
+        if !kept.is_empty() {
+            out.push(Span::new(kept, span.style));
+        }
+    }
+    out
 }
 
 /// 一行裏的一段：字與樣式。
@@ -104,5 +149,25 @@ pub fn clear(buf: &mut Buffer, area: ratatui::layout::Rect) {
         for x in area.left()..area.right() {
             buf[(x, y)].reset();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn control_characters_never_reach_the_terminal() {
+        assert_eq!(visible("a\tb\u{1b}[31mc\n"), "a b [31mc ");
+        assert_eq!(visible("靈明"), "靈明");
+    }
+
+    #[test]
+    fn crop_drops_whole_clusters() {
+        let line = vec![Span::raw("ab"), Span::raw("中文x")];
+        let t = |l: Line| l.iter().map(|s| s.text.clone()).collect::<String>();
+        assert_eq!(t(crop(&line, 1)), "b中文x");
+        assert_eq!(t(crop(&line, 3)), " 文x");
+        assert_eq!(t(crop(&line, 6)), "x");
     }
 }

@@ -78,13 +78,20 @@ pub fn frame(
     }
     // 標題從第二筆起擺；寫完補齊到筆的格點上，後面的筆纔接得上。
     let room = (right - x0).saturating_sub(s);
-    put_line(buf, x0 + s, y0, title, room.saturating_sub(s));
+    let used = put_line(buf, x0 + s, y0, title, room.saturating_sub(s));
+    if !used.is_multiple_of(s) {
+        // 兩格一筆時，奇數寬的標題後面補一格空，後面的筆纔落在格點上。
+        put(buf, x0 + s + used, y0, " ", style, 1);
+    }
     if let Some(foot) = foot {
         let fw = foot.iter().map(|sp| str_width(&sp.text)).sum::<usize>() as u16;
         if fw + 2 * s < room {
             let at = right - fw - s;
             let at = at - (at - x0) % s;
-            put_line(buf, at, bottom, foot, fw);
+            let used = put_line(buf, at, bottom, foot, fw);
+            if !used.is_multiple_of(s) {
+                put(buf, at + used, bottom, " ", style, 1);
+            }
         }
     }
     Rect::new(x0 + s, y0 + 1, w - 2 * s, rect.height - 2)

@@ -100,6 +100,15 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
     .into_iter()
     .find(|(r, _)| hit(*r));
     let Some((rect, p)) = panel else { return };
+    // 幫助頁開着時鍵都不動狀態，點擊也一樣：點一下只是關掉它。
+    if app.help {
+        if matches!(kind, MouseEventKind::Down(_)) {
+            app.help = false;
+        }
+        return;
+    }
+    // 只認框裏畫了行的那幾行；點在邊框上不算。
+    let inside = y > rect.y && y + 1 < rect.bottom();
     match kind {
         MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
             let back = app.focus;
@@ -117,8 +126,8 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
                 Panel::Schemes => {
                     let h = rect.height.saturating_sub(2) as usize;
                     let top = window(app.scheme, app.schemes.len(), h);
-                    if y > rect.y && top + row < app.schemes.len() {
-                        app.scheme = top + row;
+                    if inside && top + row < app.schemes.len() {
+                        app.select_scheme(top + row);
                     }
                 }
                 Panel::Views => {
@@ -126,11 +135,8 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
                     let h = rect.height.saturating_sub(2) as usize;
                     let top = window(app.view_row, rows.len(), h);
                     if let Some(ViewRow::Item(_)) = rows.get(top + row) {
-                        if y > rect.y && app.view_row != top + row {
-                            app.view_row = top + row;
-                            app.main_scroll = 0;
-                            app.column = 0;
-                            app.sort = None;
+                        if inside && app.view_row != top + row {
+                            app.select_view_row(top + row);
                         }
                     }
                 }
@@ -146,7 +152,7 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
                                 app.sort_by(c);
                             }
                         } else if let Some(&(_, scheme)) = l.rows.iter().find(|(ry, _)| *ry == y) {
-                            app.scheme = scheme;
+                            app.select_scheme(scheme);
                             if let Some(c) = col {
                                 app.column = c;
                             }

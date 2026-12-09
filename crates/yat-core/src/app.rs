@@ -93,8 +93,10 @@ pub struct App {
     pub detail_scroll: usize,
     pub help: bool,
     pub quit: bool,
-    /// 主表一屏有幾行，畫完那一層寫回來，翻半頁用。
-    pub main_height: usize,
+    /// 四欄（方案、指標、主表、詳情）各一屏有幾行，畫完那一層寫回來，翻半頁用。
+    pub panel_heights: [usize; 4],
+    /// 單方案視圖的橫向捲動（格）。表比主表寬時 h/l 左右捲。
+    pub main_hscroll: usize,
 }
 
 impl App {
@@ -121,7 +123,8 @@ impl App {
             detail_scroll: 0,
             help: false,
             quit: false,
-            main_height: 20,
+            panel_heights: [20; 4],
+            main_hscroll: 0,
         }
     }
 
@@ -200,11 +203,7 @@ impl App {
             Action::NextReference | Action::PrevReference => {
                 self.reference = self.cycle_reference(action == Action::NextReference)
             }
-            Action::NextTier => self.tier = (self.tier + 1) % crate::views::TIERS.len(),
-            Action::PrevTier => {
-                let n = crate::views::TIERS.len();
-                self.tier = (self.tier + n - 1) % n;
-            }
+            Action::NextTier | Action::PrevTier => self.step_tier(action == Action::NextTier),
             Action::Sort => {
                 if let View::League(_) = self.view() {
                     self.sort = match self.sort {
@@ -224,6 +223,23 @@ impl App {
         }
     }
 
+    /// 換到指標欄的第 `row` 行：捲動、列游標、排序都歸零。
+    pub fn select_view_row(&mut self, row: usize) {
+        self.view_row = row;
+        self.main_scroll = 0;
+        self.main_hscroll = 0;
+        self.column = 0;
+        self.sort = None;
+    }
+
+    /// 選中第 `i` 個方案（點擊用）。
+    pub fn select_scheme(&mut self, i: usize) {
+        if i < self.schemes.len() && i != self.scheme {
+            self.scheme = i;
+            self.detail_scroll = 0;
+        }
+    }
+
     /// 點聯賽表的列頭：同 `s`，只是列由點擊決定。
     pub fn sort_by(&mut self, column: usize) {
         self.column = column;
@@ -231,7 +247,11 @@ impl App {
     }
 
     fn step(&mut self, action: Action) {
-        let half = (self.main_height / 2).max(1);
+        let i = Panel::ALL
+            .iter()
+            .position(|&p| p == self.focus)
+            .unwrap_or(2);
+        let half = (self.panel_heights[i] / 2).max(1);
         let delta: isize = match action {
             Action::Up => -1,
             Action::Down => 1,
@@ -242,7 +262,11 @@ impl App {
         };
         match self.focus {
             Panel::Schemes => {
-                self.scheme = clamp_add(self.scheme, delta, self.schemes.len());
+                let to = clamp_add(self.scheme, delta, self.schemes.len());
+                if to != self.scheme {
+                    self.scheme = to;
+                    self.detail_scroll = 0;
+                }
             }
             Panel::Views => {
                 let rows = view_rows();
@@ -255,10 +279,7 @@ impl App {
                 let at = items.iter().position(|&i| i == self.view_row).unwrap_or(0);
                 let to = clamp_add(at, delta, items.len());
                 if to != at {
-                    self.view_row = items[to];
-                    self.main_scroll = 0;
-                    self.column = 0;
-                    self.sort = None;
+                    self.select_view_row(items[to]);
                 }
             }
             Panel::Main => match self.view() {
@@ -272,7 +293,8 @@ impl App {
                         .unwrap_or(0);
                     let to = clamp_add(at, delta, t.rows.len());
                     if let Some(r) = t.rows.get(to) {
-                        self.scheme = r.scheme;
+                        let s = r.scheme;
+                        self.select_scheme(s);
                     }
                 }
                 View::Single(_) => {
@@ -294,6 +316,12 @@ impl App {
                     self.column = match right {
                         true => (self.column + 1).min(n.saturating_sub(1)),
                         false => self.column.saturating_sub(1),
+                    };
+                } else {
+                    // 畫的那一層按表寬夾回來。
+                    self.main_hscroll = match right {
+                        true => self.main_hscroll + HSCROLL_STEP,
+                        false => self.main_hscroll.saturating_sub(HSCROLL_STEP),
                     };
                 }
             }
@@ -327,6 +355,26 @@ impl App {
         }]
     }
 
+    /// 簡碼檔位輪一格：只在這個方案（與參考方案）都有的檔位之間走，沒有空按。
+    fn step_tier(&mut self, forward: bool) {
+        let Some(s) = self.selected() else { return };
+        let reference = self.reference.and_then(|i| self.schemes.get(i));
+        let options = crate::views::comparable_tiers(s, self.frequency_name(), reference);
+        // 現在生效的那一檔：想要的那檔在不在，不在就退到「全部」或第一檔（同網站）。
+        let all = crate::views::TIERS.len() - 1;
+        let at = options
+            .iter()
+            .position(|&t| t == self.tier)
+            .or_else(|| options.iter().position(|&t| t == all))
+            .unwrap_or(0);
+        let n = options.len();
+        self.tier = options[if forward {
+            (at + 1) % n
+        } else {
+            (at + n - 1) % n
+        }];
+    }
+
     /// 選中方案的單方案視圖。`bins` 是連續當量直方圖的箱數（隨屏寬）。
     pub fn doc(&self, analysis: Analysis, bins: usize) -> crate::doc::Doc {
         use crate::views;
@@ -352,6 +400,9 @@ impl App {
         }
     }
 }
+
+/// 單方案視圖按一下 h/l 橫向捲幾格。
+pub const HSCROLL_STEP: usize = 8;
 
 /// `at + delta`，夾在 `0..len` 裏。
 fn clamp_add(at: usize, delta: isize, len: usize) -> usize {
