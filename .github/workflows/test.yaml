@@ -44,7 +44,8 @@ jobs:
           workspaces: yuhao-assess-tui
       - name: Format
         if: runner.os == 'Linux'
-        run: cargo fmt --all --check
+        # 不加 `--all`：那會連路徑依賴（旁邊的 yuhao-metrics）一起檢查、一起改。
+        run: cargo fmt --check
       - name: Clippy
         if: runner.os == 'Linux'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
