@@ -41,10 +41,25 @@ pub fn strip(text: &str) -> String {
                 i += 2;
             }
             ',' => {
-                // 後面只有空白就到 `}` 或 `]`：尾隨逗號，丟掉。
+                // 後面只有空白與註釋就到 `}` 或 `]`：尾隨逗號，丟掉。
                 let mut j = i + 1;
-                while j < bytes.len() && bytes[j].is_whitespace() {
-                    j += 1;
+                loop {
+                    while j < bytes.len() && bytes[j].is_whitespace() {
+                        j += 1;
+                    }
+                    if bytes.get(j) == Some(&'/') && bytes.get(j + 1) == Some(&'/') {
+                        while j < bytes.len() && bytes[j] != '\n' {
+                            j += 1;
+                        }
+                    } else if bytes.get(j) == Some(&'/') && bytes.get(j + 1) == Some(&'*') {
+                        j += 2;
+                        while j + 1 < bytes.len() && !(bytes[j] == '*' && bytes[j + 1] == '/') {
+                            j += 1;
+                        }
+                        j += 2;
+                    } else {
+                        break;
+                    }
                 }
                 if !matches!(bytes.get(j), Some('}') | Some(']')) {
                     out.push(c);
@@ -80,5 +95,16 @@ mod tests {
         assert_eq!(v["方案名"], "靈明");
         assert_eq!(v["網址"], "https://shurufa.app//x");
         assert_eq!(v["標籤"].as_array().unwrap().len(), 2);
+    }
+
+    /// 改模板時最常寫出來的形狀：尾隨逗號後面跟一條註釋。
+    #[test]
+    fn a_trailing_comma_before_a_comment() {
+        let v =
+            super::parse("{\n \"a\": 4, // 四碼\n \"b\": [1, /* x */ 2, /* 尾 */],\n}").unwrap();
+        assert_eq!(v["a"], 4);
+        assert_eq!(v["b"].as_array().unwrap().len(), 2);
+        let v = super::parse("{ \"a\": 4, // 四碼\n }").unwrap();
+        assert_eq!(v["a"], 4);
     }
 }

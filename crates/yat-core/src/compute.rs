@@ -3,6 +3,10 @@
 //! 算法全在 `yuhao-metrics-core`，這裏只把它們接成網站 `pnpm recompute` 那條路
 //! （`scripts/recompute-schemes.mts` ＋ `src/cli/analyzer.ts`），結果排成存檔的形狀，
 //! 交給原有的視圖。**只在記憶體裏，不寫回任何檔。**
+//!
+//! 與網站唯一的差：庫的 CJK 區塊是 Unicode 18（擴展 D 多一個 U+2B81E 𫠞），網站的
+//! `cjkBlocks.json` 還是 17。所以「到CJK擴D」起的理論字符數多一；碼表裏真有 𫠞 的
+//! （如天碼）連實際字符數、重碼字數、總字符數也多一。
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,6 +36,9 @@ use crate::inputs::{Inputs, FREQUENCY_NAMES};
 /// 方案配置裏算法要讀的那幾項。配置與存檔同形（少 `測評結果`）。
 pub struct Params {
     pub max_code_length: usize,
+    /// 配置裏沒寫分隔符：先試製表符（網站 CLI 的缺省），解析不出字再試空格
+    /// （`recompute-schemes.mts` 的缺省）。
+    pub separator_given: bool,
     pub terminators: Vec<String>,
     pub selection_keys: SelectionKeys,
     pub separator: Separator,
@@ -39,11 +46,12 @@ pub struct Params {
 }
 
 impl Params {
-    pub fn from_config(config: &Value) -> Params {
+    pub fn from_config(config: &Value) -> Result<Params, String> {
         let p = &config["方案參數"];
         let m = &config["碼表元數據"];
-        Params {
-            max_code_length: p["最大碼長"].as_u64().unwrap_or(0) as usize,
+        Ok(Params {
+            max_code_length: max_code_length(&p["最大碼長"])?,
+            separator_given: m["分隔符"].is_string(),
             terminators: p["編碼終止指示符列表"]
                 .as_array()
                 .map(|a| {
@@ -66,8 +74,38 @@ impl Params {
             // 網站 CLI 缺省是製表符與「字符」。
             separator: Separator::from_ts_name(m["分隔符"].as_str().unwrap_or("製表符")),
             first_column: FirstColumn::from_ts_name(m["第一列類型"].as_str().unwrap_or("字符")),
-        }
+        })
     }
+}
+
+/// `最大碼長`：整數，或寫成字串的整數（網站那邊 JS 會把 `"4"` 當 4）。沒寫是 0，
+/// 派生表那一步再按 4 算，同網站。
+fn max_code_length(v: &Value) -> Result<usize, String> {
+    let n = match v {
+        Value::Null => return Ok(0),
+        Value::Number(n) => n.as_f64(),
+        Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    };
+    match n {
+        Some(x) if x.is_finite() && x >= 0.0 && x.fract() == 0.0 && x <= 64.0 => Ok(x as usize),
+        _ => Err(format!("方案參數.最大碼長 要是 0 到 64 的整數，不認 {v}")),
+    }
+}
+
+/// 碼表的 SHA-256：解析出的每一行 `字\t碼` 照行序以換行接起來（網站 `計算碼表哈希`）。
+fn table_hash(raw: &yuhao_metrics_core::table_text::RawTable) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    for (i, e) in raw.entries.iter().enumerate() {
+        if i > 0 {
+            h.update(b"\n");
+        }
+        h.update(e.character.as_bytes());
+        h.update(b"\t");
+        h.update(e.code.as_bytes());
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// 算出來的一份存檔：配置原樣保留，加上 `測評結果`。
@@ -77,15 +115,24 @@ pub fn assess(
     inputs: &Inputs,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Value, String> {
-    let params = Params::from_config(config);
+    let mut params = Params::from_config(config)?;
     let text = decode_table_bytes(table);
-    let raw = parse_code_table(
-        &text,
-        &ParseOptions {
-            separator: params.separator,
-            first_column: params.first_column,
-        },
-    )
+    let parse = |separator| {
+        parse_code_table(
+            &text,
+            &ParseOptions {
+                separator,
+                first_column: params.first_column,
+            },
+        )
+    };
+    let raw = match parse(params.separator) {
+        Err(_) if !params.separator_given => {
+            params.separator = Separator::Space;
+            parse(Separator::Space)
+        }
+        r => r,
+    }
     .map_err(|e| format!("碼表解析不出字：{e}（分隔符或第一列類型可能不對）"))?;
     let t = derive_tables(
         &raw,
@@ -239,11 +286,31 @@ pub fn assess(
         continuous(&t, &params, inputs, &now)?,
     );
 
+    // 碼表元數據換成這一張碼表的（配置若是從舊存檔來的，哈希與時間都是那一張的）。
     let mut archive = config.clone();
     if !archive.is_object() {
         archive = json!({});
     }
-    archive["碼表元數據"]["總字符數"] = json!(t.full.len());
+    let separator_name = match params.separator {
+        Separator::Space => "空格",
+        Separator::Tab => "製表符",
+        Separator::Comma => "逗號",
+        Separator::Semicolon => "分號",
+    };
+    let first_column_name = match params.first_column {
+        FirstColumn::Character => "字符",
+        FirstColumn::Code => "編碼",
+    };
+    archive["碼表元數據"] = json!({
+        "分隔符": separator_name,
+        "第一列類型": first_column_name,
+        "哈希值": table_hash(&raw),
+        "總字符數": t.full.len(),
+    });
+    if !archive["元數據"].is_object() {
+        archive["元數據"] = json!({});
+    }
+    archive["元數據"]["更新時間"] = json!(now);
     archive["測評結果"] = Value::Object(results);
     Ok(archive)
 }

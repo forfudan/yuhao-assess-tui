@@ -74,6 +74,11 @@ fn recomputed_archives_match_the_website() {
         let mut config = stored.clone();
         config.as_object_mut().unwrap().remove("測評結果");
         let got = yat_core::compute::assess(&table, &config, &inputs, &mut |_| {}).expect(key);
+        // 碼表元數據重算過：哈希與網站同一個算法，應與存檔那一份相同。
+        assert_eq!(
+            got["碼表元數據"]["哈希值"], stored["碼表元數據"]["哈希值"],
+            "{key} 的碼表哈希"
+        );
         let mut out = Vec::new();
         let mut seen = 0;
         diff(
@@ -86,7 +91,8 @@ fn recomputed_archives_match_the_website() {
         // 連續當量的分佈格點也算在內，一家一兩千到上萬個數；太少就是沒比到東西。
         assert!(seen > 1000, "{key} 只比了 {seen} 個數");
         // 唯一已知的差：網站的 cjkBlocks.json 還是 Unicode 17（擴D 止於 U+2B81E 之前一格），
-        // 庫裏是 18，所以「到CJK擴D」起各字集的理論字符數多一、覆蓋率跟着動。
+        // 庫裏是 18，所以「到CJK擴D」起各字集的理論字符數多一、覆蓋率跟着動。這四家碼表裏
+        // 都沒有 𫠞，所以實際字符數不受影響（天碼有，見 compute.rs 的模塊說明）。
         out.retain(|p| {
             !(p.contains("到CJK擴") && (p.contains("理論字符數") || p.contains("字集覆蓋率")))
         });
@@ -106,6 +112,14 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
     let inputs = yat_core::inputs::load(|n| std::fs::read(data.join(n)).ok()).expect("輸入");
     let table = "的\td\n的\tdeee\n一\ty\n一\tyyyy\n是\ts\n是\tsfgh\n不\tb\n不\tbiii\n了\tl\n了\tlkjh\n人\tr\n人\trwww\n我\tw\n我\twqrt\n在\tz\n在\tzaaa\n有\ty\n有\tyfff\n他\tt\n他\ttbbb\n";
     let config = yat_core::jsonc::parse(yat_core::load::SCHEME_TEMPLATE).unwrap();
+    // 碼表元數據不是物件、最大碼長寫成字串：都照常算。
+    let mut odd = config.clone();
+    odd["碼表元數據"] = serde_json::json!("製表符");
+    odd["方案參數"]["最大碼長"] = serde_json::json!("4");
+    let got = yat_core::compute::assess(table.as_bytes(), &odd, &inputs, &mut |_| {}).unwrap();
+    assert_eq!(got["碼表元數據"]["總字符數"], 10);
+    odd["方案參數"]["最大碼長"] = serde_json::json!("四");
+    assert!(yat_core::compute::assess(table.as_bytes(), &odd, &inputs, &mut |_| {}).is_err());
     let got = yat_core::compute::assess(table.as_bytes(), &config, &inputs, &mut |_| {}).unwrap();
     let r = &got["測評結果"];
     for section in [

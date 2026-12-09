@@ -16,6 +16,7 @@ version = "0.1.0"
 [workspace.dependencies]
 ratatui = "0.29"
 serde = { version = "1.0", features = ["derive"] }
+sha2 = "0.10"
 # ⚠️ **`float_roundtrip` 不能去掉**：沒有它 serde_json 的快速浮點解析會差一個 ULP，
 # 而存檔是 `JSON.stringify` 寫出的全精度雙精度。實測：連續當量的 `最大值`
 # 1.3939189189189203 讀成 …205，直方圖的橫軸範圍就與網站不同了。yuhao-metrics 的
