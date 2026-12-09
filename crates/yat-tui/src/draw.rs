@@ -503,6 +503,12 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
                     Action::NextTier,
                     Action::NextReference,
                 ]),
+                // 現算的方案在這兩頁多一張要碼表纔有的詳情，跟着字頻與全碼／簡碼走。
+                yat_core::app::Analysis::Dynamic | yat_core::app::Analysis::Speed
+                    if app.selected().is_some_and(|s| s.details.is_some()) =>
+                {
+                    hints.extend([Action::NextFrequency, Action::ToggleCode])
+                }
                 _ => {}
             }
         }
