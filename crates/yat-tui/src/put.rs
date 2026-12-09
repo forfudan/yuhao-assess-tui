@@ -32,6 +32,7 @@ pub fn put(buf: &mut Buffer, x: u16, y: u16, s: &str, style: Style, limit: u16) 
         let drawn = (drawn_width(g) as u16).max(1);
         // ⚠️ **寫字的格一律清掉 `skip`**：先畫的框在這裏留過補格，標着 `skip`，
         // 不清的話差量輸出不送這一格，字就到不了終端。
+        let style = crate::theme::styled(style);
         let cell = &mut buf[(at, y)];
         cell.set_symbol(g).set_style(style);
         cell.skip = false;
@@ -134,6 +135,7 @@ pub fn put_line(buf: &mut Buffer, x: u16, y: u16, line: &Line, limit: u16) -> u1
 
 /// 用 `style` 塗滿一個矩形（不動字）。
 pub fn paint(buf: &mut Buffer, area: ratatui::layout::Rect, style: Style) {
+    let style = crate::theme::styled(style);
     let area = area.intersection(buf.area);
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {

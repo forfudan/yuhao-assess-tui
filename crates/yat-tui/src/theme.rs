@@ -1,6 +1,33 @@
 //! 顏色。只用終端的具名色與 256 色，跟着使用者的終端主題走。
+//!
+//! 設了 `NO_COLOR`（<https://no-color.org>）就一概不上色，只留粗體、底線、反白：
+//! 焦點靠粗框、游標靠 `>`，本來就不靠顏色。
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ratatui::style::{Color, Modifier, Style};
+
+static PLAIN: AtomicBool = AtomicBool::new(false);
+
+/// 不上色（`NO_COLOR`）。啓動時設一次。
+pub fn set_plain(plain: bool) {
+    PLAIN.store(plain, Ordering::Relaxed);
+}
+
+/// 不上色時把顏色拿掉，修飾留着；游標行改用反白，免得看不出在哪一行。
+pub fn styled(style: Style) -> Style {
+    if !PLAIN.load(Ordering::Relaxed) {
+        return style;
+    }
+    let mut out = Style {
+        add_modifier: style.add_modifier,
+        ..Style::default()
+    };
+    if style.bg.is_some() {
+        out = out.add_modifier(Modifier::REVERSED);
+    }
+    out
+}
 
 pub fn border(focused: bool) -> Style {
     match focused {
@@ -70,4 +97,20 @@ pub fn key() -> Style {
 
 pub fn warn() -> Style {
     Style::default().fg(Color::Red)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_keeps_modifiers_and_reverses_backgrounds() {
+        set_plain(true);
+        let s = styled(cursor(true));
+        assert_eq!(s.fg, None);
+        assert_eq!(s.bg, None);
+        assert!(s.add_modifier.contains(Modifier::REVERSED | Modifier::BOLD));
+        set_plain(false);
+        assert_eq!(styled(cursor(true)).bg, Some(Color::Blue));
+    }
 }

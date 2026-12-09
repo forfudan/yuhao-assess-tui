@@ -27,6 +27,8 @@ yuhao-assess-tui — 宇浩測評的終端版
   -V, --version       版本
   -h, --help          這一段
 
+環境變量：NO_COLOR 設了就不上色；YAT_DATA_DIR 同 --data-dir。
+
 在界面裏按 ? 看全部按鍵。
 ";
 
@@ -143,6 +145,7 @@ fn main() -> ExitCode {
         }
     }
     let mut app = yat_core::app::App::new(schemes);
+    yat_tui::theme::set_plain(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()));
 
     if let Some((w, h)) = args.shot {
         yat_tui::width::set_ambiguous_wide(args.ambiguous == "wide");
