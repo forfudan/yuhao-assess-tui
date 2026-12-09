@@ -52,3 +52,33 @@ UPDATE_GOLDEN=1 cargo test -p yat-tui   # 重寫金樣幀（crates/yat-tui/tests
 | `yat-core` | 讀存檔、排聯賽表、排各視圖、持有全部界面狀態；不碰終端 |
 | `yat-tui` | 寬度、面板、無頭渲染（`--shot`）、事件迴圈 |
 | `yuhao-assess-tui` | 命令行入口 |
+
+---
+
+## English
+
+A terminal edition of the Yuhao input-method assessor ([assess.shurufa.app](https://assess.shurufa.app)):
+compare Chinese input schemes side by side on static duplicates, dynamic selection rate, maximum
+candidates, speed equivalent, short-code efficiency, key heat map and continuous-text equivalent.
+
+It installs under two names: `yuhao-assess-tui`, and `yat` for typing.
+
+```
+yat                       # compare the 28 built-in schemes
+yat my-scheme.json        # add a scheme exported from the website, marked as local
+yat --shot=120x40         # draw one frame to stdout, no terminal needed
+```
+
+Press `1`–`4` to switch panels, `hjkl` to move, `s` to sort the column under the cursor, `f` to
+change the frequency source, `t` for full/short codes and `?` for every key.
+
+**Data.** The binary carries the website's result archives (`data/`, the assessment JSON files
+only, no code tables), compressed. It reads them and never recomputes or writes them, so every
+number matches the website. Refresh them with `scripts/sync-data.sh`.
+
+**Width.** Private-use characters (字根) are always drawn two cells wide. For East Asian Ambiguous
+characters (`— † ‡ ↑` and box drawing) it asks the terminal once at start-up; `--ambiguous=wide`
+or `narrow` overrides it.
+
+**Development.** `cargo test --workspace`; `UPDATE_GOLDEN=1 cargo test -p yat-tui` rewrites the
+golden frames in `crates/yat-tui/tests/golden/`.
