@@ -155,7 +155,7 @@ const DYNAMIC_ROWS: [(&str, &str, &str); 10] = [
     ),
 ];
 
-pub fn dynamic_selection(s: &Scheme) -> Doc {
+pub fn dynamic_selection(s: &Scheme, frequency: usize, short: bool) -> Doc {
     let mut d = Doc::default();
     d.dim("分析不同字頻數據下的選重率。閲讀瓊林擷英瞭解詳細定義。");
     d.blank();
@@ -187,6 +187,61 @@ pub fn dynamic_selection(s: &Scheme) -> Doc {
     d.dim("「原始碼表」，指字符編碼排序不經過任何處理，顯示實際的選重體驗。如果方案存在「出簡讓全」情况，則原始碼表下的全碼選重率會很高。");
     d.dim("「頻率降序」，指的是字符按照某字頻來源從高到底進行重新排序後的選重率。它可以反映這個方案在某字頻環境下的理想選重率。");
     d.dim("出簡：計算簡碼時，會提取碼表相同漢字中編碼長度最小之編碼，並視之爲簡碼。故而出現多重簡碼、兼容編碼、無理碼等特殊情况時，該列數據會出現失真現象。");
+    // 現算的方案有碼表：網站點數值看得到的「重碼詳情」。
+    if let Some(det) = &s.details {
+        d.blank();
+        d.heading("重碼詳情（頻率降序）");
+        d.push(Block::Choice {
+            label: "字頻".into(),
+            options: FREQUENCIES.iter().map(|f| f.to_string()).collect(),
+            chosen: Some(frequency),
+            keys: "f/F".into(),
+        });
+        d.push(Block::Choice {
+            label: "碼".into(),
+            options: vec!["全碼".into(), "出簡".into()],
+            chosen: Some(short as usize),
+            keys: "t".into(),
+        });
+        let list = det
+            .selections
+            .get(frequency)
+            .map(|pair| &pair[short as usize][..])
+            .unwrap_or(&[]);
+        if list.is_empty() {
+            d.text("沒有要選重的字。");
+        } else {
+            let rows = list
+                .iter()
+                .enumerate()
+                .map(|(i, x)| {
+                    vec![
+                        Cell::new((i + 1).to_string()),
+                        Cell::new(x.character.clone()),
+                        Cell::new(x.code.clone()),
+                        Cell::new(to_fixed(x.frequency * 10000.0, 4)),
+                        Cell::toned(x.candidates.join(" "), Tone::Dim),
+                    ]
+                })
+                .collect();
+            d.push(Block::Table(Table {
+                columns: vec![
+                    right("#"),
+                    left("重碼字"),
+                    left("編碼"),
+                    right("字頻（‱）"),
+                    left("該編碼上的字符（字頻降序）"),
+                ],
+                rows,
+            }));
+            if list.len() == crate::compute::SELECTIONS_KEPT {
+                d.dim(format!(
+                    "只列字頻最高的 {} 個。",
+                    crate::compute::SELECTIONS_KEPT
+                ));
+            }
+        }
+    }
     d
 }
 
@@ -258,6 +313,16 @@ pub fn maximum_candidates(s: &Scheme) -> Doc {
         ));
     }
     d.dim("最大候選項個數評估輸入法的選字體驗，數值越小表示翻頁次數越少，檢字效率越高。計算考慮了：一、單字全碼和指定字符集，統計每個編碼對應的漢字數量；二、取所有編碼中候選項個數的最大值作爲該字符集的評估指標。");
+    // 現算的方案有碼表：網站點編碼看得到的那些字。
+    if let Some(det) = &s.details {
+        if !det.crowded.is_empty() {
+            d.blank();
+            d.heading("最大候選的編碼上的字（到CJK-J）");
+            for (code, chars) in &det.crowded {
+                d.text(format!("{code}（{} 個）：{}", chars.len(), chars.join(" ")));
+            }
+        }
+    }
     // 網站點「展開全部」看得到的那一份。
     d.blank();
     d.heading("對應編碼（全部）");

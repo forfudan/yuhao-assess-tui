@@ -47,6 +47,9 @@ pub struct Scheme {
     pub group: String,
     pub origin: Origin,
     pub archive: Archive,
+    /// 現算的方案順手算好的詳情：網站那幾個要碼表纔開得了的彈窗（要選重的字、
+    /// 最大候選那個編碼上的字）。讀存檔來的方案沒有。
+    pub details: Option<std::sync::Arc<crate::compute::Details>>,
 }
 
 impl Archive {

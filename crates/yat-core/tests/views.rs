@@ -148,7 +148,7 @@ fn every_view_builds_for_every_scheme() {
     let s = schemes();
     for x in &s {
         views::static_duplicates(x);
-        views::dynamic_selection(x);
+        views::dynamic_selection(x, 0, false);
         views::maximum_candidates(x);
         views::speed_equivalent(x);
         views::short_code_efficiency(x);

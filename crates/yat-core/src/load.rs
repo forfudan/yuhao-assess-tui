@@ -25,6 +25,7 @@ pub fn builtin(fetch: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<Scheme>, S
                 group: l.group,
                 origin: Origin::Builtin,
                 archive,
+                details: None,
             })
         })
         .collect()
@@ -49,6 +50,7 @@ pub fn local(path: &std::path::Path) -> Result<Scheme, String> {
         group: "本地".into(),
         origin: Origin::Local(path.display().to_string()),
         archive,
+        details: None,
     })
 }
 
@@ -94,9 +96,9 @@ pub fn computed(
     progress: &mut dyn FnMut(&str),
 ) -> Result<Scheme, String> {
     let bytes = std::fs::read(table).map_err(|e| format!("{}：{e}", table.display()))?;
-    let raw = crate::compute::assess(&bytes, config, inputs, progress)
+    let done = crate::compute::assess(&bytes, config, inputs, progress)
         .map_err(|e| format!("{}：{e}", table.display()))?;
-    let archive = Archive { raw };
+    let archive = Archive { raw: done.archive };
     let stem = table
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -117,6 +119,7 @@ pub fn computed(
         group: "重算".into(),
         origin: Origin::Computed(table.display().to_string()),
         archive,
+        details: Some(std::sync::Arc::new(done.details)),
     })
 }
 

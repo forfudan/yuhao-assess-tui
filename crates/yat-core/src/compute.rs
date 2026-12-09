@@ -108,13 +108,39 @@ fn table_hash(raw: &yuhao_metrics_core::table_text::RawTable) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 算出來的一份存檔：配置原樣保留，加上 `測評結果`。
+/// 現算的結果：一份存檔（配置原樣保留，加上 `測評結果`），連同存檔裏放不下的詳情。
+pub struct Assessed {
+    pub archive: Value,
+    pub details: Details,
+}
+
+/// 一個要選重的字（網站動態選重頁「重碼詳情」的一行）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selection {
+    pub character: String,
+    pub code: String,
+    pub frequency: f64,
+    /// 這個編碼上的全部字，字頻降序。
+    pub candidates: Vec<String>,
+}
+
+/// 每份字頻、全碼與出簡各留這麼多條要選重的字（字頻最高的那些）。
+pub const SELECTIONS_KEPT: usize = 200;
+
+#[derive(Debug, Clone, Default)]
+pub struct Details {
+    /// `[字頻][0 全碼，1 出簡]`，字頻同 [`FREQUENCY_NAMES`] 的次序。
+    pub selections: Vec<[Vec<Selection>; 2]>,
+    /// 「到CJK擴J」那一行最大候選的每個編碼，與它上面的字（碼表次序）。
+    pub crowded: Vec<(String, Vec<String>)>,
+}
+
 pub fn assess(
     table: &[u8],
     config: &Value,
     inputs: &Inputs,
     progress: &mut dyn FnMut(&str),
-) -> Result<Value, String> {
+) -> Result<Assessed, String> {
     let mut params = Params::from_config(config)?;
     let text = decode_table_bytes(table);
     let parse = |separator| {
@@ -312,7 +338,50 @@ pub fn assess(
     }
     archive["元數據"]["更新時間"] = json!(now);
     archive["測評結果"] = Value::Object(results);
-    Ok(archive)
+    let details = details(&t, inputs);
+    Ok(Assessed { archive, details })
+}
+
+fn details(t: &yuhao_metrics_core::table_text::DerivedTables, inputs: &Inputs) -> Details {
+    use yuhao_metrics_core::duplicate::non_first_duplicates;
+    let pick = |table: &CodeTable, f| -> Vec<Selection> {
+        non_first_duplicates(table, f, CandidateOrder::ByFrequency)
+            .into_iter()
+            .take(SELECTIONS_KEPT)
+            .map(|d| Selection {
+                character: d.character,
+                code: d.code,
+                frequency: d.frequency,
+                candidates: d.candidates,
+            })
+            .collect()
+    };
+    let selections = inputs
+        .frequencies
+        .iter()
+        .map(|f| [pick(&t.full, f), pick(&t.short, f)])
+        .collect();
+    let all = CumulativeCharset::ALL[CumulativeCharset::ALL.len() - 1];
+    let crowded = maximum_candidates(&t.full, |c| all.contains(c, Some(&inputs.charsets)))
+        .codes
+        .into_iter()
+        .map(|code| {
+            let chars = t
+                .full
+                .iter()
+                .filter(|e| {
+                    e.codes.first() == Some(&code)
+                        && all.contains(&e.character, Some(&inputs.charsets))
+                })
+                .map(|e| e.character.clone())
+                .collect();
+            (code, chars)
+        })
+        .collect();
+    Details {
+        selections,
+        crowded,
+    }
 }
 
 /// 每個字取第一個碼（網站 `構建字符按鍵映射` 取 `碼表.get(字)?.[0]`）。

@@ -416,7 +416,9 @@ impl App {
         };
         match analysis {
             Analysis::Static => views::static_duplicates(s),
-            Analysis::Dynamic => views::dynamic_selection(s),
+            Analysis::Dynamic => {
+                views::dynamic_selection(s, self.frequency, self.code == Code::Short)
+            }
             Analysis::Candidates => views::maximum_candidates(s),
             Analysis::Speed => views::speed_equivalent(s),
             Analysis::ShortCode => views::short_code_efficiency(s),
