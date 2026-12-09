@@ -34,4 +34,11 @@ fn single_views() {
 #[test]
 fn help_page() {
     check("help", "?", 100, 44);
+    // 矮屏放不下全部鍵：j 捲到底，底邊寫着位置。
+    check(
+        "help-scrolled",
+        "?\\{end}jjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+        80,
+        20,
+    );
 }

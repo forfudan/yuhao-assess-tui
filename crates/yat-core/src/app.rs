@@ -94,6 +94,8 @@ pub struct App {
     pub main_scroll: usize,
     pub detail_scroll: usize,
     pub help: bool,
+    /// 幫助頁捲到第幾行（矮屏放不下全部鍵）。
+    pub help_scroll: usize,
     pub quit: bool,
     /// 四欄（方案、指標、主表、詳情）各一屏有幾行，畫完那一層寫回來，翻半頁用。
     pub panel_heights: [usize; 4],
@@ -125,6 +127,7 @@ impl App {
             main_scroll: 0,
             detail_scroll: 0,
             help: false,
+            help_scroll: 0,
             quit: false,
             panel_heights: [20; 4],
             main_hscroll: 0,
@@ -159,15 +162,25 @@ impl App {
 
     pub fn apply(&mut self, action: Action) {
         if self.help {
+            // 幫助頁開着：上下翻它自己，別的鍵都不動狀態。畫的那一層按行數夾回來。
             match action {
                 Action::Help | Action::Back | Action::Quit => self.help = false,
+                Action::Down => self.help_scroll += 1,
+                Action::Up => self.help_scroll = self.help_scroll.saturating_sub(1),
+                Action::PageDown | Action::Bottom => self.help_scroll += 10,
+                Action::PageUp | Action::Top => {
+                    self.help_scroll = self.help_scroll.saturating_sub(10)
+                }
                 _ => {}
             }
             return;
         }
         match action {
             Action::Quit => self.quit = true,
-            Action::Help => self.help = true,
+            Action::Help => {
+                self.help = true;
+                self.help_scroll = 0;
+            }
             Action::Focus(p) => self.focus = p,
             Action::FocusNext | Action::FocusPrev => {
                 let i = Panel::ALL

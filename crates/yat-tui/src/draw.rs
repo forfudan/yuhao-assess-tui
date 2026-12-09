@@ -29,7 +29,7 @@ pub fn draw(buf: &mut Buffer, app: &mut App) -> Seats {
     }
     status(buf, app, s.status);
     if app.help {
-        help(buf, area);
+        help(buf, app, area);
     }
     s
 }
@@ -544,7 +544,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
     put_line(buf, rect.x, rect.y, &line, rect.width);
 }
 
-fn help(buf: &mut Buffer, area: Rect) {
+fn help(buf: &mut Buffer, app: &mut App, area: Rect) {
     let mut rows: Vec<(String, &'static str)> = Vec::new();
     let mut seen: Vec<Action> = Vec::new();
     for (_, a) in crate::keys::bindings() {
@@ -566,8 +566,34 @@ fn help(buf: &mut Buffer, area: Rect) {
     );
     clear(buf, rect);
     let title: Line = vec![Span::new("幫助 — 按 ? 或 Esc 關閉", theme::title(true))];
-    let inner = frame(buf, rect, &THICK, theme::border(true), &title, None);
-    for (i, (k, d)) in rows.iter().enumerate().take(inner.height as usize) {
+    let room = h.saturating_sub(2) as usize;
+    app.help_scroll = app.help_scroll.min(rows.len().saturating_sub(room));
+    let top = app.help_scroll;
+    let foot = (rows.len() > room).then(|| {
+        vec![Span::new(
+            format!(
+                "j/k {}-{}/{}",
+                top + 1,
+                (top + room).min(rows.len()),
+                rows.len()
+            ),
+            theme::dim(),
+        )]
+    });
+    let inner = frame(
+        buf,
+        rect,
+        &THICK,
+        theme::border(true),
+        &title,
+        foot.as_ref(),
+    );
+    for (i, (k, d)) in rows
+        .iter()
+        .skip(top)
+        .enumerate()
+        .take(inner.height as usize)
+    {
         let y = inner.y + i as u16;
         put(
             buf,
