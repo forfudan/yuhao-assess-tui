@@ -20,3 +20,30 @@ fn the_readme_key_table_is_generated() {
         "README 的鍵表過期了：UPDATE_GOLDEN=1 cargo test -p yat-tui --test readme_keys"
     );
 }
+
+/// README 裏那一幀就是 `--shot=100x32` 畫出來的，由這條測試對着。
+#[test]
+fn the_readme_frame_is_a_real_shot() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../README.md");
+    let text = std::fs::read_to_string(&path)
+        .unwrap()
+        .replace("\r\n", "\n");
+    let (begin, end) = ("<!-- shot:begin -->\n", "<!-- shot:end -->");
+    let a = text.find(begin).expect("README 裏沒有 shot:begin") + begin.len();
+    let b = text.find(end).expect("README 裏沒有 shot:end");
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let schemes = yat_core::load::builtin(|n| std::fs::read(data.join(n)).ok()).unwrap();
+    let mut app = yat_core::app::App::new(schemes);
+    let keys = yat_tui::keys::parse("2jjjjj3lll").unwrap();
+    let frame = yat_tui::offscreen::shot(&mut app, &keys, 100, 32);
+    let want = format!("```text\n{frame}```\n");
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(&path, format!("{}{}{}", &text[..a], want, &text[b..])).unwrap();
+        return;
+    }
+    assert_eq!(
+        &text[a..b],
+        want,
+        "README 的那一幀過期了：UPDATE_GOLDEN=1 cargo test -p yat-tui --test readme_keys"
+    );
+}
