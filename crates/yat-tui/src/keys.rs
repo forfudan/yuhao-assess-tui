@@ -76,6 +76,8 @@ pub fn bindings() -> Vec<(Key, Action)> {
         (Char('F'), PrevFrequency),
         (Char('t'), ToggleCode),
         (Char('s'), Sort),
+        (Char(' '), ToggleShown),
+        (Char('a'), ToggleAll),
         (Char('p'), TogglePunctuation),
         (Char('r'), NextReference),
         (Char('R'), PrevReference),
@@ -106,7 +108,7 @@ pub fn keys_of(action: Action) -> String {
 
 /// 讀 `--keys` 的字串：普通字元是它自己，`\{name}` 是特殊鍵。
 ///
-/// 特殊鍵：`tab` `s-tab` `enter` `esc` `up` `down` `left` `right`
+/// 特殊鍵：`space` `tab` `s-tab` `enter` `esc` `up` `down` `left` `right`
 /// `pgup` `pgdn` `home` `end` `c-<字母>`。
 pub fn parse(s: &str) -> Result<Vec<Key>, String> {
     let mut out = Vec::new();
@@ -118,6 +120,7 @@ pub fn parse(s: &str) -> Result<Vec<Key>, String> {
                 .ok_or_else(|| format!("`\\{{` 沒有收尾：{rest}"))?;
             let name = &after[..end];
             out.push(match name {
+                "space" => Key::Char(' '),
                 "tab" => Key::Tab,
                 "s-tab" => Key::BackTab,
                 "enter" => Key::Enter,

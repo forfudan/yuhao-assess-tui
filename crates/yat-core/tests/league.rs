@@ -74,3 +74,28 @@ fn special_schemes_and_gaps_sink_both_ways() {
         }
     }
 }
+
+#[test]
+fn hidden_schemes_leave_the_league_but_not_the_list() {
+    use yat_core::action::{Action, Panel};
+    let mut app = yat_core::app::App::new(schemes());
+    app.focus = Panel::Schemes;
+    app.apply(Action::Down); // 靈明五碼
+    app.apply(Action::ToggleShown);
+    let t = app.league_table(Kind::StaticCount);
+    assert_eq!(t.rows.len(), 27);
+    assert!(t.rows.iter().all(|r| r.scheme != 1));
+    // 全選：有移出的就全部放回；全在時只留游標那一個。
+    app.apply(Action::ToggleAll);
+    assert_eq!(app.league_table(Kind::StaticCount).rows.len(), 28);
+    app.apply(Action::ToggleAll);
+    let t = app.league_table(Kind::StaticCount);
+    assert_eq!(t.rows.len(), 1);
+    assert_eq!(t.rows[0].scheme, 1);
+    // 在主表裏從移出的方案往下走，落到表裏的第一行。
+    app.apply(Action::ToggleAll);
+    app.apply(Action::ToggleShown);
+    app.focus = Panel::Main;
+    app.apply(Action::Down);
+    assert_eq!(app.scheme, 0);
+}

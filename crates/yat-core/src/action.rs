@@ -27,6 +27,10 @@ pub enum Action {
     NextTier,
     PrevTier,
     Sort,
+    /// 方案欄：這個方案進不進聯賽表（網站的「選擇對比方案」）。
+    ToggleShown,
+    /// 方案欄：全選／只留游標這一個。
+    ToggleAll,
     Help,
     Quit,
 }
@@ -81,6 +85,8 @@ impl Action {
             Action::NextTier => "tier.next",
             Action::PrevTier => "tier.prev",
             Action::Sort => "sort",
+            Action::ToggleShown => "scheme.toggle",
+            Action::ToggleAll => "scheme.toggle-all",
             Action::Help => "help",
             Action::Quit => "quit",
         }
@@ -114,6 +120,8 @@ impl Action {
             Action::NextTier => "連續當量：下一個簡碼檔位",
             Action::PrevTier => "連續當量：上一個簡碼檔位",
             Action::Sort => "按這一列排序（升→降→原序）",
+            Action::ToggleShown => "方案欄：這個方案進／出聯賽表",
+            Action::ToggleAll => "方案欄：全部進聯賽表／只留這一個",
             Action::Help => "幫助",
             Action::Quit => "退出",
         }

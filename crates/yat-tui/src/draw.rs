@@ -78,7 +78,11 @@ fn cursor_row(buf: &mut Buffer, inner: Rect, y: u16, text: &Line, focused: bool)
 }
 
 fn schemes(buf: &mut Buffer, app: &mut App, rect: Rect) {
-    let foot = format!("{}/{}", app.scheme + 1, app.schemes.len());
+    let shown = app.shown.iter().filter(|&&v| v).count();
+    let foot = match shown == app.schemes.len() {
+        true => format!("{}/{}", app.scheme + 1, app.schemes.len()),
+        false => format!("{}/{} 對比{}", app.scheme + 1, app.schemes.len(), shown),
+    };
     let inner = panel(buf, app, rect, Panel::Schemes, "方案", Some(foot));
     let h = inner.height as usize;
     app.panel_heights[0] = h;
@@ -86,10 +90,15 @@ fn schemes(buf: &mut Buffer, app: &mut App, rect: Rect) {
     for (i, s) in app.schemes.iter().enumerate().skip(top).take(h) {
         let y = inner.y + (i - top) as u16;
         let name = league::marked_name(s);
-        let line: Line = vec![Span::raw(elide(
-            &name,
-            inner.width.saturating_sub(1) as usize,
-        ))];
+        let room = inner.width.saturating_sub(2) as usize;
+        // 移出聯賽表的方案：名字前一個 `-`，暗色。
+        let line: Line = match app.shown.get(i).copied().unwrap_or(true) {
+            true => vec![Span::raw(" "), Span::raw(elide(&name, room))],
+            false => vec![
+                Span::new("-", theme::dim()),
+                Span::new(elide(&name, room), theme::dim()),
+            ],
+        };
         if i == app.scheme {
             cursor_row(buf, inner, y, &line, app.focus == Panel::Schemes);
         } else {
@@ -179,12 +188,12 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
 fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) -> Option<LeagueSeats> {
     let title = format!("對比 — {}", kind.label());
     let t = app.league_table(kind);
-    let at = t
-        .rows
-        .iter()
-        .position(|r| r.scheme == app.scheme)
-        .unwrap_or(0);
-    let foot = format!("{}/{}", at + 1, t.rows.len());
+    let found = t.rows.iter().position(|r| r.scheme == app.scheme);
+    let at = found.unwrap_or(0);
+    let foot = match found {
+        Some(i) => format!("{}/{}", i + 1, t.rows.len()),
+        None => format!("-/{}", t.rows.len()),
+    };
     let inner = panel(buf, app, rect, Panel::Main, &title, Some(foot));
     if inner.width == 0 || inner.height == 0 {
         return None;
@@ -320,7 +329,7 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) -> Opti
     for (i, r) in t.rows.iter().enumerate().skip(top).take(h) {
         let ry = y + (i - top) as u16;
         seat.rows.push((ry, r.scheme));
-        let selected = i == at;
+        let selected = found == Some(i);
         let base = if selected {
             theme::cursor(focused)
         } else {
@@ -460,6 +469,9 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
         return;
     }
     let mut hints: Vec<Action> = vec![Action::Focus(Panel::Schemes)];
+    if app.focus == Panel::Schemes {
+        hints.extend([Action::ToggleShown, Action::ToggleAll]);
+    }
     match app.view() {
         View::League(kind) => {
             hints.extend([Action::Down, Action::Right, Action::Sort]);
@@ -500,6 +512,8 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
             Action::NextFrequency => "字頻",
             Action::ToggleCode => "全碼/簡碼",
             Action::TogglePunctuation => "標點",
+            Action::ToggleShown => "進出對比",
+            Action::ToggleAll => "全選",
             Action::NextTier => "檔位",
             Action::NextReference => "參考",
             Action::Help => "幫助",

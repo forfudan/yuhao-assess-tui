@@ -70,6 +70,8 @@ pub fn view_rows() -> Vec<ViewRow> {
 
 pub struct App {
     pub schemes: Vec<Scheme>,
+    /// 每個方案進不進聯賽表（與 `schemes` 同長）。單方案視圖不受影響。
+    pub shown: Vec<bool>,
     pub focus: Panel,
     /// 選中的方案（`schemes` 的下標）。聯賽表的游標行就是這一個。
     pub scheme: usize,
@@ -109,6 +111,7 @@ impl App {
             .or_else(|| schemes.iter().position(crate::views::has_continuous));
         App {
             reference,
+            shown: vec![true; schemes.len()],
             schemes,
             focus: Panel::Main,
             scheme: 0,
@@ -143,9 +146,11 @@ impl App {
         self.schemes.get(self.scheme)
     }
 
-    /// 現在這一張聯賽表，已排序。
+    /// 現在這一張聯賽表：只有進了表的方案，已排序。
     pub fn league_table(&self, kind: Kind) -> league::Table {
         let mut t = league::table(&self.schemes, kind, self.frequency_name(), self.code);
+        t.rows
+            .retain(|r| self.shown.get(r.scheme).copied().unwrap_or(true));
         if let Some((col, desc)) = self.sort {
             league::sort(&mut t, col, desc);
         }
@@ -204,6 +209,21 @@ impl App {
                 self.reference = self.cycle_reference(action == Action::NextReference)
             }
             Action::NextTier | Action::PrevTier => self.step_tier(action == Action::NextTier),
+            Action::ToggleShown => {
+                if self.focus == Panel::Schemes {
+                    if let Some(v) = self.shown.get_mut(self.scheme) {
+                        *v = !*v;
+                    }
+                }
+            }
+            Action::ToggleAll => {
+                if self.focus == Panel::Schemes {
+                    let all = self.shown.iter().all(|&v| v);
+                    for (i, v) in self.shown.iter_mut().enumerate() {
+                        *v = !all || i == self.scheme;
+                    }
+                }
+            }
             Action::Sort => {
                 if let View::League(_) = self.view() {
                     self.sort = match self.sort {
@@ -286,12 +306,12 @@ impl App {
                 View::League(kind) => {
                     // 游標走的是排好序的那一張表的行。
                     let t = self.league_table(kind);
-                    let at = t
-                        .rows
-                        .iter()
-                        .position(|r| r.scheme == self.scheme)
-                        .unwrap_or(0);
-                    let to = clamp_add(at, delta, t.rows.len());
+                    // 選中的方案不在表裏（被移出了）：往下從第一行起，往上從最後一行起。
+                    let to = match t.rows.iter().position(|r| r.scheme == self.scheme) {
+                        Some(at) => clamp_add(at, delta, t.rows.len()),
+                        None if delta > 0 => clamp_add(0, delta - 1, t.rows.len()),
+                        None => clamp_add(t.rows.len().saturating_sub(1), delta + 1, t.rows.len()),
+                    };
                     if let Some(r) = t.rows.get(to) {
                         let s = r.scheme;
                         self.select_scheme(s);
