@@ -1,0 +1,14 @@
+[package]
+name = "yat-tui"
+description = "宇浩測評終端版的畫面：寬度、面板、無頭渲染、事件迴圈。"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+yat-core = { path = "../yat-core" }
+ratatui.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true

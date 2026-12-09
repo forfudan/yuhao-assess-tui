@@ -1,0 +1,374 @@
+//! 聯賽表：網站 `/comparison` 那一頁，全部方案並排比一項指標。
+//!
+//! 網站那一頁不算任何東西，只讀存檔，這裏也一樣。七種分析、字頻來源、全碼／簡碼
+//! 三層選擇，列名、門檻、格式都照 `ComparisonPage.tsx`。
+
+use crate::archive::{get, num, Scheme};
+use crate::format::{grouped, per_myriad, to_fixed};
+use serde_json::Value;
+
+/// 靜態重碼與候選數：字集覆蓋率低於這個就顯示「缺字」。
+pub const STATIC_COVERAGE: f64 = 0.99;
+/// 動態選重：對應字集覆蓋率低於這個就顯示「缺字」。
+pub const DYNAMIC_COVERAGE: f64 = 0.975;
+
+/// 七種分析，照網站按鈕的順序。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    StaticCount,
+    StaticSelections,
+    DynamicSorted,
+    DynamicListed,
+    Candidates,
+    Speed,
+    ShortCode,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 7] = [
+        Kind::StaticCount,
+        Kind::StaticSelections,
+        Kind::DynamicSorted,
+        Kind::DynamicListed,
+        Kind::Candidates,
+        Kind::Speed,
+        Kind::ShortCode,
+    ];
+
+    /// 網站按鈕上的字。
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::StaticCount => "靜態重碼字數",
+            Kind::StaticSelections => "靜態選重個數",
+            Kind::DynamicSorted => "頻率降序動重",
+            Kind::DynamicListed => "原始碼表動重",
+            Kind::Candidates => "候選數",
+            Kind::Speed => "速度當量",
+            Kind::ShortCode => "簡碼效率",
+        }
+    }
+
+    /// 這一種要不要選字頻來源。
+    pub fn uses_frequency(self) -> bool {
+        matches!(self, Kind::Speed | Kind::ShortCode)
+    }
+
+    /// 這一種要不要分全碼／簡碼。
+    pub fn uses_full_short(self) -> bool {
+        matches!(
+            self,
+            Kind::StaticCount | Kind::StaticSelections | Kind::DynamicSorted | Kind::DynamicListed
+        )
+    }
+}
+
+/// 五份字頻，照網站的順序。
+pub const FREQUENCIES: [&str; 5] = ["知乎簡體", "北語簡體", "臺標繁體", "古籍繁體", "繁簡聯合"];
+
+/// 動態選重的字頻來源對應哪個字集（判缺字用）。
+pub fn dynamic_charset(freq: &str) -> &'static str {
+    match freq {
+        "臺標繁體" | "古籍繁體" => "常用國字",
+        "繁簡聯合" => "CJK基本",
+        _ => "通用規範",
+    }
+}
+
+/// 聯賽表的七個字集列：（列名，存檔裏的鍵）。
+pub const CHARSET_COLUMNS: [(&str, &str); 7] = [
+    ("GB2312", "GB2312"),
+    ("通用規範", "通用規範"),
+    ("常用國字", "常用國字"),
+    ("CJK基本", "CJK基本"),
+    ("CJK擴B", "到CJK擴B"),
+    ("CJK擴H", "到CJK擴H"),
+    ("CJK擴J", "到CJK擴J"),
+];
+
+/// 簡碼效率那一表的 N 值列。
+pub const SHORT_CODE_NS: [u32; 6] = [0, 25, 50, 100, 200, 500];
+
+/// 一格。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell {
+    pub text: String,
+    /// 排序用的值；`None` 是「-」或「缺字」，排序時一律墊底。
+    pub value: Option<f64>,
+}
+
+impl Cell {
+    fn missing() -> Cell {
+        Cell {
+            text: "-".into(),
+            value: None,
+        }
+    }
+    fn lacking() -> Cell {
+        Cell {
+            text: "缺字".into(),
+            value: None,
+        }
+    }
+    fn of(text: String, value: f64) -> Cell {
+        Cell {
+            text,
+            value: Some(value),
+        }
+    }
+}
+
+/// 一行：一個方案。
+#[derive(Debug, Clone)]
+pub struct Row {
+    /// 在 `App::schemes` 裏的下標。
+    pub scheme: usize,
+    /// 方案名，帶 † ‡ 標記。
+    pub name: String,
+    /// 出簡不出全或選重編碼化：重碼算法不可直接比較，排序時一律放最後。
+    pub special: bool,
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Table {
+    pub columns: Vec<String>,
+    pub rows: Vec<Row>,
+}
+
+/// 全碼還是簡碼。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Code {
+    Full,
+    Short,
+}
+
+impl Code {
+    pub fn label(self) -> &'static str {
+        match self {
+            Code::Full => "全碼",
+            Code::Short => "簡碼",
+        }
+    }
+}
+
+/// 方案名後面的 † ‡。
+pub fn marked_name(s: &Scheme) -> String {
+    let mut marks = String::new();
+    if s.archive.short_without_full() {
+        marks.push('†');
+    }
+    if s.archive.selection_encoded() {
+        marks.push('‡');
+    }
+    let name = match &s.origin {
+        crate::archive::Origin::Local(_) => format!("{}（本地）", s.name),
+        crate::archive::Origin::Builtin => s.name.clone(),
+    };
+    match marks.is_empty() {
+        true => name,
+        false => format!("{name} {marks}"),
+    }
+}
+
+/// 字集覆蓋率；沒有這一格就是 `None`（網站那邊當作夠）。
+fn coverage(s: &Scheme, charset: &str) -> Option<f64> {
+    num(get(
+        s.archive.result("靜態重碼分析")?,
+        &[charset, "字集覆蓋率"],
+    ))
+}
+
+fn below(s: &Scheme, charset: &str, threshold: f64) -> bool {
+    coverage(s, charset).is_some_and(|c| c < threshold)
+}
+
+fn static_cell(s: &Scheme, key: &str, code: Code, selections: bool) -> Cell {
+    let Some(data) = s.archive.result("靜態重碼分析").and_then(|v| v.get(key)) else {
+        return Cell::missing();
+    };
+    if below(s, key, STATIC_COVERAGE) {
+        return Cell::lacking();
+    }
+    let (chars, groups) = match code {
+        Code::Full => ("全碼重碼字數", "全碼重碼組數"),
+        Code::Short => ("簡碼重碼字數", "簡碼重碼組數"),
+    };
+    let n = num(data.get(chars));
+    if selections {
+        let v = n.unwrap_or(0.0) - num(data.get(groups)).unwrap_or(0.0);
+        Cell::of(grouped(v as i64), v)
+    } else {
+        match n {
+            Some(v) => Cell::of(js_number(v), v),
+            None => Cell::missing(),
+        }
+    }
+}
+
+fn dynamic_cell(s: &Scheme, freq: &str, code: Code, listed: bool) -> Cell {
+    if below(s, dynamic_charset(freq), DYNAMIC_COVERAGE) {
+        return Cell::lacking();
+    }
+    let key = match listed {
+        false => format!("{freq}動態選重率"),
+        true => format!("{freq}動態選重率原序"),
+    };
+    match s
+        .archive
+        .result("動態選重分析")
+        .and_then(|v| num(get(v, &[&key, code.label()])))
+    {
+        Some(v) => Cell::of(per_myriad(v), v),
+        None => Cell::missing(),
+    }
+}
+
+fn candidates_cell(s: &Scheme, key: &str) -> Cell {
+    let Some(data) = s.archive.result("候選個數分析").and_then(|v| v.get(key)) else {
+        return Cell::missing();
+    };
+    if below(s, key, STATIC_COVERAGE) {
+        return Cell::lacking();
+    }
+    match num(data.get("最大候選個數")) {
+        Some(v) => Cell::of(js_number(v), v),
+        None => Cell::missing(),
+    }
+}
+
+/// 速度當量的四列：（列名，鍵的後綴）。
+pub const SPEED_COLUMNS: [(&str, &str); 4] = [
+    ("全碼當量", "全碼速度當量"),
+    ("一級簡碼當量", "一級簡碼速度當量"),
+    ("二級簡碼當量", "二級簡碼速度當量"),
+    ("全部簡碼當量", "全部簡碼速度當量"),
+];
+
+fn speed_cell(s: &Scheme, freq: &str, suffix: &str) -> Cell {
+    let key = format!("{freq}字頻{suffix}");
+    match s
+        .archive
+        .result("速度當量分析")
+        .and_then(|v| num(v.get(&key)))
+    {
+        Some(v) => Cell::of(to_fixed(v, 3), v),
+        None => Cell::missing(),
+    }
+}
+
+/// `簡碼效率分析.<freq>字頻下之簡碼效率.N值結果` 裏 N 那一條的字頻加權碼長。
+pub fn short_code_length(s: &Scheme, freq: &str, n: u32) -> Option<f64> {
+    let key = format!("{freq}字頻下之簡碼效率");
+    let list = s
+        .archive
+        .result("簡碼效率分析")?
+        .get(&key)?
+        .get("N值結果")?
+        .as_array()?;
+    list.iter()
+        .find(|r| num(r.get("最有效率的簡碼個數")) == Some(n as f64))
+        .and_then(|r| num(r.get("字頻加權碼長")))
+}
+
+fn short_code_cell(s: &Scheme, freq: &str, n: u32) -> Cell {
+    match short_code_length(s, freq, n) {
+        Some(v) => Cell::of(to_fixed(v, 3), v),
+        None => Cell::missing(),
+    }
+}
+
+/// 一個整數照 JavaScript 默認的樣子寫（`String(184)`）；非整數照原樣。
+pub fn js_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// 排出一張聯賽表，行照 `schemes` 原序。
+pub fn table(schemes: &[Scheme], kind: Kind, freq: &str, code: Code) -> Table {
+    let columns: Vec<String> = match kind {
+        Kind::StaticCount | Kind::StaticSelections | Kind::Candidates => {
+            CHARSET_COLUMNS.iter().map(|(t, _)| t.to_string()).collect()
+        }
+        Kind::DynamicSorted | Kind::DynamicListed => {
+            FREQUENCIES.iter().map(|f| f.to_string()).collect()
+        }
+        Kind::Speed => SPEED_COLUMNS.iter().map(|(t, _)| t.to_string()).collect(),
+        Kind::ShortCode => SHORT_CODE_NS.iter().map(|n| format!("{n}簡碼")).collect(),
+    };
+    let rows = schemes
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let cells = match kind {
+                Kind::StaticCount | Kind::StaticSelections => CHARSET_COLUMNS
+                    .iter()
+                    .map(|(_, k)| static_cell(s, k, code, kind == Kind::StaticSelections))
+                    .collect(),
+                Kind::Candidates => CHARSET_COLUMNS
+                    .iter()
+                    .map(|(_, k)| candidates_cell(s, k))
+                    .collect(),
+                Kind::DynamicSorted | Kind::DynamicListed => FREQUENCIES
+                    .iter()
+                    .map(|f| dynamic_cell(s, f, code, kind == Kind::DynamicListed))
+                    .collect(),
+                Kind::Speed => SPEED_COLUMNS
+                    .iter()
+                    .map(|(_, suffix)| speed_cell(s, freq, suffix))
+                    .collect(),
+                Kind::ShortCode => SHORT_CODE_NS
+                    .iter()
+                    .map(|&n| short_code_cell(s, freq, n))
+                    .collect(),
+            };
+            Row {
+                scheme: i,
+                name: marked_name(s),
+                special: s.archive.selection_encoded() || s.archive.short_without_full(),
+                cells,
+            }
+        })
+        .collect();
+    Table { columns, rows }
+}
+
+/// 按第 `column` 列排序（數據列從 0 數，不含方案名）。
+///
+/// 出簡不出全／選重編碼化的方案永遠在最後，「-」與「缺字」永遠在有數的後面——
+/// **升序降序都一樣**。網站那邊降序時是把整個比較反過來，於是這兩類會跑到最上面；
+/// 這裏不照抄那一點。同值保持原序（穩定排序）。
+pub fn sort(table: &mut Table, column: usize, descending: bool) {
+    table.rows.sort_by(|a, b| {
+        a.special.cmp(&b.special).then_with(|| {
+            let va = a.cells.get(column).and_then(|c| c.value);
+            let vb = b.cells.get(column).and_then(|c| c.value);
+            match (va, vb) {
+                (Some(x), Some(y)) => {
+                    let o = x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal);
+                    if descending {
+                        o.reverse()
+                    } else {
+                        o
+                    }
+                }
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => std::cmp::Ordering::Equal,
+            }
+        })
+    });
+}
+
+/// 給 `Value` 用的小工具，免得每個呼叫點都寫一遍。
+pub fn as_str_list(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}

@@ -1,0 +1,134 @@
+//! `yuhao-assess-tui`（短名 `yat`）：宇浩測評的終端版。
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+const VERSION: &str = env!("YAT_VERSION");
+
+const HELP: &str = "\
+yuhao-assess-tui — 宇浩測評的終端版
+
+用法：
+  yuhao-assess-tui [選項] [方案.json …]
+
+  不帶檔：比較二進制自帶的方案存檔（與宇浩測評網站的內置方案同一份）。
+  帶檔：再加上這幾份方案 JSON（網站「匯出方案」得到的那種），標成「本地」。
+
+選項：
+  --shot=寬x高        不開終端，畫一幀印到標準輸出（如 --shot=120x40）
+  --keys=按鍵         配合 --shot，先按這些鍵（\\{tab} \\{enter} \\{esc} \\{c-d} …）
+  --ambiguous=MODE    歧義寬度的字：auto（問終端，默認）／wide／narrow
+  --data-dir=目錄     改讀這個目錄的 schemes.json 與 schemes/*.json
+                      （也可以設環境變量 YAT_DATA_DIR）
+  -V, --version       版本
+  -h, --help          這一段
+
+在界面裏按 ? 看全部按鍵。
+";
+
+struct Args {
+    shot: Option<(u16, u16)>,
+    keys: String,
+    ambiguous: String,
+    data_dir: Option<PathBuf>,
+    files: Vec<PathBuf>,
+}
+
+fn parse_args() -> Result<Option<Args>, String> {
+    let mut a = Args {
+        shot: None,
+        keys: String::new(),
+        ambiguous: "auto".into(),
+        data_dir: std::env::var_os("YAT_DATA_DIR").map(PathBuf::from),
+        files: Vec::new(),
+    };
+    for arg in std::env::args().skip(1) {
+        if arg == "-V" || arg == "--version" {
+            println!("yuhao-assess-tui {VERSION}");
+            return Ok(None);
+        } else if arg == "-h" || arg == "--help" {
+            print!("{HELP}");
+            return Ok(None);
+        } else if let Some(v) = arg.strip_prefix("--shot=") {
+            let (w, h) = v.split_once('x').ok_or("--shot 要寫成 寬x高，如 120x40")?;
+            let w: u16 = w.parse().map_err(|_| "--shot 的寬不是數")?;
+            let h: u16 = h.parse().map_err(|_| "--shot 的高不是數")?;
+            if w < 20 || h < 8 {
+                return Err("--shot 至少 20x8".into());
+            }
+            a.shot = Some((w, h));
+        } else if let Some(v) = arg.strip_prefix("--keys=") {
+            a.keys = v.to_string();
+        } else if let Some(v) = arg.strip_prefix("--ambiguous=") {
+            if !matches!(v, "auto" | "wide" | "narrow") {
+                return Err(format!("--ambiguous 只認 auto／wide／narrow，不認 {v}"));
+            }
+            a.ambiguous = v.to_string();
+        } else if let Some(v) = arg.strip_prefix("--data-dir=") {
+            a.data_dir = Some(PathBuf::from(v));
+        } else if arg.starts_with('-') {
+            return Err(format!("不認得的選項 {arg}（--help 看用法）"));
+        } else {
+            a.files.push(PathBuf::from(arg));
+        }
+    }
+    Ok(Some(a))
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args() {
+        Ok(Some(a)) => a,
+        Ok(None) => return ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("yuhao-assess-tui: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut schemes = Vec::new();
+    for f in &args.files {
+        match yat_core::load::local(f) {
+            Ok(s) => schemes.push(s),
+            Err(e) => {
+                eprintln!("yuhao-assess-tui: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    let builtin = match &args.data_dir {
+        Some(dir) => yat_core::load::builtin(|name| std::fs::read(dir.join(name)).ok()),
+        None => yat_core::load::builtin(yat_data::file),
+    };
+    match builtin {
+        Ok(b) => schemes.extend(b),
+        Err(e) => {
+            eprintln!("yuhao-assess-tui: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let mut app = yat_core::app::App::new(schemes);
+
+    if let Some((w, h)) = args.shot {
+        yat_tui::width::set_ambiguous_wide(args.ambiguous == "wide");
+        let keys = match yat_tui::keys::parse(&args.keys) {
+            Ok(k) => k,
+            Err(e) => {
+                eprintln!("yuhao-assess-tui: --keys：{e}");
+                return ExitCode::from(2);
+            }
+        };
+        print!("{}", yat_tui::offscreen::shot(&mut app, &keys, w, h));
+        return ExitCode::SUCCESS;
+    }
+
+    let wide = match args.ambiguous.as_str() {
+        "wide" => true,
+        "narrow" => false,
+        _ => yat_tui::ambiguous::probe().unwrap_or(false),
+    };
+    yat_tui::width::set_ambiguous_wide(wide);
+    if let Err(e) = yat_tui::run::run(&mut app) {
+        eprintln!("yuhao-assess-tui: {e}");
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}

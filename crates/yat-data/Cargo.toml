@@ -1,0 +1,14 @@
+[package]
+name = "yat-data"
+description = "宇浩測評的方案存檔，zstd 壓進二進制。"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+zstd.workspace = true
+
+[build-dependencies]
+zstd.workspace = true

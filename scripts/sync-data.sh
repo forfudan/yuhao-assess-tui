@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# 從旁邊的 yuhao-assess 倉把方案存檔抄進 data/。
+#
+#   scripts/sync-data.sh [yuhao-assess 的路徑]
+#
+# 只讀那一邊，只寫這一邊。存檔是網站 `pnpm recompute` 的產物，這裏原樣照抄，
+# 不改一個字節（終端版從不回寫存檔）。抄完 `git diff --stat data/` 看動了什麼。
+set -euo pipefail
+here="$(cd "$(dirname "$0")/.." && pwd)"
+src="${1:-$here/../yuhao-assess}"
+if [[ ! -d "$src/public/schemes" ]]; then
+  echo "!! 找不到 ${src}/public/schemes" >&2
+  exit 1
+fi
+mkdir -p "$here/data/schemes"
+rm -f "$here"/data/schemes/*.json
+cp "$src"/public/schemes/*.json "$here/data/schemes/"
+cp "$src/public/settings/builtin-schemes.json" "$here/data/schemes.json"
+echo "抄了 $(ls "$here"/data/schemes/*.json | wc -l | tr -d ' ') 份存檔"
+git -C "$here" diff --stat -- data/ || true

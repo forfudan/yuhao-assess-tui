@@ -1,0 +1,39 @@
+[workspace]
+members = [
+  "crates/yat-data",
+  "crates/yat-core",
+  "crates/yat-tui",
+  "crates/yuhao-assess-tui",
+]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/forfudan/yuhao-assess-tui"
+version = "0.1.0"
+
+[workspace.dependencies]
+ratatui = "0.29"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order", "float_roundtrip"] }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+zstd = { version = "0.13", default-features = false }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+# 留符號表：崩潰回溯要讀得懂。只丟調試信息，生成的代碼一樣。
+strip = "debuginfo"
+
+[profile.dev]
+debug = "line-tables-only"
+split-debuginfo = "packed"
+
+# build script 默認不優化編譯，level 19 的 zstd C 代碼在 -O0 下慢好幾倍。
+[profile.dev.package.zstd-sys]
+opt-level = 3
+[profile.release.package.zstd-sys]
+opt-level = 3

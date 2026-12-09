@@ -1,0 +1,11 @@
+[package]
+name = "yat-core"
+description = "宇浩測評終端版的核心：讀存檔、排聯賽表、持有全部界面狀態。不碰終端。"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+serde_json.workspace = true

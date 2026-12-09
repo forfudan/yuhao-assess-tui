@@ -1,0 +1,204 @@
+name: Build release packages
+
+# 給每個平臺編 `yuhao-assess-tui`，打成 Homebrew tap 與 Scoop bucket 下載的包：
+#
+#   yuhao-assess-tui-<version>-darwin-arm64.tar.gz
+#   yuhao-assess-tui-<version>-linux-x86_64.tar.gz
+#   yuhao-assess-tui-<version>-linux-aarch64.tar.gz
+#   yuhao-assess-tui-<version>-windows-x86_64.zip
+#
+# 方案存檔就在本倉 `data/`，`yat-data` 的 build script 把它壓進二進制，所以只要
+# 檢出這一個倉。
+#
+# 兩種觸發：
+#   * 發佈一個 GitHub Release：版本是 tag 去掉 `v`，與 Cargo.toml 對不上就停。
+#   * 在 Actions 頁手動跑：版本可給，不給就取 Cargo.toml；包掛到 `v<version>`
+#     這個 release 上（得先建好，草稿就行）。
+#
+# ⚠️ release 頁一發佈就上線，而包幾分鐘後纔到。**先建草稿、手動跑一次、看資產都在，
+# 再發佈草稿。**
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without the leading v, e.g. 0.1.0 (empty: Cargo.toml)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    name: Pick the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: pick
+        run: |
+          set -euo pipefail
+          crate=$(sed -n '/^\[workspace\.package\]/,/^\[/ s/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [[ -z "$crate" ]]; then
+            echo "!! no version in Cargo.toml" >&2
+            exit 1
+          fi
+          case "${{ github.event_name }}" in
+            release)
+              tag="${{ github.event.release.tag_name }}"
+              version="${tag#v}"
+              # 包名叫 0.2.0、裏面的二進制說自己是 0.1.0，是沒人能處理的缺陷報告。
+              if [[ "$version" != "$crate" ]]; then
+                echo "!! tag $tag says $version, Cargo.toml says $crate" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              version="${{ inputs.version }}"
+              version="${version:-$crate}"
+              tag="v$version"
+              ;;
+          esac
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "packaging $version (tag $tag)"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: version
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 22.04：glibc 下限壓在 2.35。
+          - os: ubuntu-22.04
+            target: linux-x86_64
+            ext: tar.gz
+          - os: ubuntu-22.04-arm
+            target: linux-aarch64
+            ext: tar.gz
+          - os: macos-latest
+            target: darwin-arm64
+            ext: tar.gz
+          # ⚠️ `+crt-static` 必加：不加就要 VCRUNTIME140.dll，解壓 zip 的人沒有
+          # 安裝器去拉運行庫，報上來就是「它說缺一個 DLL」。
+          - os: windows-latest
+            target: windows-x86_64
+            ext: zip
+            rustflags: "-C target-feature=+crt-static"
+    env:
+      # 發布構建的 `--version` 只寫版本號，不帶 `-dev+<提交>`。
+      YAT_RELEASE: "1"
+      RUSTFLAGS: ${{ matrix.rustflags }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # 發出去的就是測過的那棵樹。
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
+
+      - name: Build
+        run: cargo build --release --locked -p yuhao-assess-tui
+
+      - name: Say what went in
+        run: ./target/release/yuhao-assess-tui${{ runner.os == 'Windows' && '.exe' || '' }} --version
+
+      - name: Package
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.version.outputs.version }}"
+          PKG="yuhao-assess-tui-${VERSION}-${{ matrix.target }}"
+          STAGE="dist/${PKG}"
+          EXE=""
+          [[ "${{ runner.os }}" == Windows ]] && EXE=".exe"
+          mkdir -p "${STAGE}/bin"
+          cp "target/release/yuhao-assess-tui${EXE}" "${STAGE}/bin/"
+          cp LICENSE "${STAGE}/"
+          case "${{ matrix.ext }}" in
+            zip) ( cd dist && 7z a -tzip -mx=9 "${PKG}.zip" "${PKG}" > /dev/null ) ;;
+            *)   ( cd dist && tar -czf "${PKG}.tar.gz" "${PKG}" ) ;;
+          esac
+          # 在 dist/ 裏面算，旁檔記的是裸檔名，`shasum -c` 在使用者解壓的地方能用。
+          sum() { if command -v shasum > /dev/null; then shasum -a 256 "$1"; else sha256sum "$1"; fi; }
+          ( cd dist && sum "${PKG}.${{ matrix.ext }}" | tee "${PKG}.${{ matrix.ext }}.sha256" )
+
+      # 拷到與構建樹無關的地方再跑：只能在構建樹旁邊工作的二進制在這裏被抓到。
+      - name: Smoke-test the packaged binary
+        run: |
+          set -euo pipefail
+          VERSION="${{ needs.version.outputs.version }}"
+          PKG="yuhao-assess-tui-${VERSION}-${{ matrix.target }}"
+          EXE=""
+          [[ "${{ runner.os }}" == Windows ]] && EXE=".exe"
+          YAT="$RUNNER_TEMP/elsewhere/${PKG}/bin/yuhao-assess-tui${EXE}"
+          mkdir -p "$RUNNER_TEMP/elsewhere"
+          cp -R "dist/${PKG}" "$RUNNER_TEMP/elsewhere/"
+          got=$("$YAT" --version)
+          echo "$got"
+          case "$got" in
+            "yuhao-assess-tui ${VERSION}") ;;
+            *) echo "!! binary says ${got}, package says ${VERSION}" >&2; exit 1 ;;
+          esac
+          # 畫得出一幀，而且自帶的存檔都在：聯賽表裏有靈明，最後一個方案也在。
+          drawn=$("$YAT" --shot=120x40)
+          printf '%s\n' "$drawn" >&2
+          printf '%s' "$drawn" | grep -q '靈明'
+          last=$("$YAT" --shot=120x40 --keys='1G')
+          printf '%s' "$last" | grep -q '瀟明'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yuhao-assess-tui-${{ needs.version.outputs.version }}-${{ matrix.target }}
+          path: dist/yuhao-assess-tui-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{ matrix.ext }}*
+          if-no-files-found: error
+          retention-days: 14
+
+  # 單獨一個 job：這一步手工做最容易忘。`--clobber` 讓重跑替換資產而不是失敗。
+  attach:
+    name: Attach the packages to the release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: yuhao-assess-tui-*
+          path: dist
+          merge-multiple: true
+      - run: ls -l dist
+      - name: Upload to the release
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "!! no release $TAG on $GITHUB_REPOSITORY, so nothing was attached." >&2
+            echo "   Create it (a draft is enough) and re-run this job." >&2
+            exit 1
+          fi
+          shopt -s nullglob
+          files=(dist/*.tar.gz dist/*.tar.gz.sha256 dist/*.zip dist/*.zip.sha256)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "!! no packages were built — nothing to attach." >&2
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
