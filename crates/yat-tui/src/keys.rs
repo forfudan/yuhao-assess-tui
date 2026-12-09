@@ -144,6 +144,22 @@ pub fn parse(s: &str) -> Result<Vec<Key>, String> {
     Ok(out)
 }
 
+/// 鍵表的 Markdown：README 裏 `<!-- keys:begin -->` 與 `<!-- keys:end -->` 之間那一段
+/// 就是它，由測試對着（`UPDATE_GOLDEN=1` 重寫），不手抄。
+pub fn markdown_table() -> String {
+    let mut out = String::from("| 鍵 | 做什麼 |\n| --- | --- |\n");
+    let mut seen: Vec<Action> = Vec::new();
+    for (_, a) in bindings() {
+        if seen.contains(&a) {
+            continue;
+        }
+        seen.push(a);
+        let keys: Vec<String> = keys_of(a).split('/').map(|k| format!("`{k}`")).collect();
+        out.push_str(&format!("| {} | {} |\n", keys.join(" "), a.describe()));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
