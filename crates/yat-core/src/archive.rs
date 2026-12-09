@@ -21,8 +21,20 @@ pub struct Archive {
 pub enum Origin {
     /// 二進制自帶的（網站的內置方案）。
     Builtin,
-    /// 使用者在命令行給的檔。
+    /// 使用者在命令行給的方案存檔。
     Local(String),
+    /// 使用者給的碼表，這一次現算的（不寫回任何檔）。
+    Computed(String),
+}
+
+impl Origin {
+    /// 檔的路徑；自帶的方案沒有。
+    pub fn path(&self) -> Option<&str> {
+        match self {
+            Origin::Builtin => None,
+            Origin::Local(p) | Origin::Computed(p) => Some(p),
+        }
+    }
 }
 
 /// 清單裏的一個方案，連同它的存檔。

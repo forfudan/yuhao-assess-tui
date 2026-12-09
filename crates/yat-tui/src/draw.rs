@@ -359,7 +359,7 @@ fn detail(buf: &mut Buffer, app: &App, rect: Rect) {
             head.push(Span::new(format!(" · {v}"), Style::default()));
         }
     }
-    if let yat_core::archive::Origin::Local(p) = &s.origin {
+    if let Some(p) = s.origin.path() {
         head.push(Span::new(format!(" · {p}"), theme::dim()));
     }
     lines.push(head);

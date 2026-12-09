@@ -162,6 +162,7 @@ pub fn marked_name(s: &Scheme) -> String {
     }
     let name = match &s.origin {
         crate::archive::Origin::Local(_) => format!("{}（本地）", s.name),
+        crate::archive::Origin::Computed(_) => format!("{}（重算）", s.name),
         crate::archive::Origin::Builtin => s.name.clone(),
     };
     match marks.is_empty() {
