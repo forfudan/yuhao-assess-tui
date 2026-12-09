@@ -15,7 +15,10 @@ yat --shot=120x40                     # 不開終端，畫一幀印出來
 
 碼表的方案配置與網站 CLI 同形（元數據、方案參數、碼表元數據），也可以放在碼表旁邊同名的
 `.jsonc`。算法是 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics) 那一份，與網站逐位相同；
-算一個方案約一秒。重算的結果只在這一次打開裏，不寫回任何檔。
+算一個方案約一秒。重算的結果只在這一次打開裏，不寫回任何檔。現算的方案在動態選重、候選個數、
+速度當量三頁多一節網站要碼表纔看得到的詳情（要選重的字、最擠的編碼、當量分佈與例字）。
+
+方案欄裏按 `空格` 把一個方案移出或放回聯賽表，`a` 全選或只留這一個（網站的「選擇對比方案」）。
 
 ## 長這樣
 
@@ -141,7 +144,12 @@ yat --shot=120x40         # draw one frame to stdout, no terminal needed
 A code table's scheme config has the website CLI's shape (`--scheme-template` prints one) and may
 also sit beside the table under the same name. The algorithms are
 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics), bit-identical to the website; a scheme
-takes about a second. Results live only in that session and are never written back.
+takes about a second. Results live only in that session and are never written back. Recomputed
+schemes also get the details the website needs a code table for: characters that need selection,
+the most crowded codes, the equivalence distribution and example characters.
+
+In the scheme panel, `Space` takes a scheme out of the league table or puts it back, and `a`
+selects all or only the current one. `NO_COLOR` turns colours off.
 
 Press `1`–`4` to switch panels, `hjkl` to move, `s` to sort the column under the cursor, `f` to
 change the frequency source, `t` for full/short codes and `?` for every key.

@@ -19,10 +19,13 @@
 
 - `yat 碼表.txt --scheme=配置.jsonc` 從自己的碼表現算全部七項，一個方案約一秒，標成「重算」，
   不寫回任何檔。算法是 yuhao-metrics 那一份，與網站逐位相同（CJK 區塊用 Unicode 18）。
+- 現算的方案多出網站要碼表纔開得了的詳情：要選重的字（字頻降序，帶同碼的字）、最大候選那個
+  編碼上的字、當量分佈、當量例字。
 
 ### 終端
 
 - 私用區（字根）一律兩格；歧義寬度的字啓動時問終端（`--ambiguous` 可強制）。
+- 設了 `NO_COLOR` 就不上色。
 - `--shot=寬x高` 不開終端畫一幀，`--keys` 先按鍵。
 - macOS（Apple Silicon）、Linux（x86_64、aarch64）、Windows（x86_64）四個包；Homebrew 與 Scoop。
 
@@ -35,5 +38,7 @@
 First release: a terminal edition of the Yuhao input-method assessor. It ships the website's 28
 result archives, shows the league table and the seven per-scheme analyses, and computes all seven
 from your own code table (`yat table.txt --scheme=config.jsonc`) with the same algorithms as the
-website (yuhao-metrics), bit for bit. Packages for macOS (Apple Silicon), Linux (x86_64, aarch64)
+website (yuhao-metrics), bit for bit. A recomputed scheme also shows the details the website can
+only show with a code table: characters that need selection, the most crowded codes, the
+equivalence distribution and example characters. Honours `NO_COLOR`. Packages for macOS (Apple Silicon), Linux (x86_64, aarch64)
 and Windows (x86_64); Homebrew and Scoop.
