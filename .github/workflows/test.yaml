@@ -8,9 +8,17 @@ on:
 permissions:
   contents: read
 
+# ⚠️ **兩個倉並排檢出**：`yat-core` 按路徑依賴 `../yuhao-metrics/rust/core`，
+# 只檢出這一個倉的話 `cargo metadata` 在編譯任何東西之前就失敗。
+#
+#   $GITHUB_WORKSPACE/
+#     yuhao-assess-tui/   ← 本倉，每個 `run:` 都在這裏
+#     yuhao-metrics/      ← 算法庫（公開倉，不用金鑰）
+
 defaults:
   run:
     shell: bash
+    working-directory: yuhao-assess-tui
 
 jobs:
   test:
@@ -22,10 +30,18 @@ jobs:
         os: [ubuntu-22.04, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: yuhao-assess-tui
+      - uses: actions/checkout@v4
+        with:
+          repository: forfudan/yuhao-metrics
+          path: yuhao-metrics
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yuhao-assess-tui
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check

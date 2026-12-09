@@ -1,4 +1,4 @@
-//! 把倉裏 `data/` 底下的方案存檔壓進二進制。
+//! 把倉裏 `data/` 底下的方案存檔與重算用的輸入壓進二進制。
 //!
 //! **清單就是 `data/schemes.json`**（網站的 `builtin-schemes.json` 原樣抄來），
 //! 每一個 `key` 對應 `data/schemes/<key>.json`。清單裏有而檔不在，構建失敗——
@@ -28,6 +28,13 @@ fn main() {
         files.push((format!("schemes/{key}.json"), path));
     }
 
+    // 重算用的輸入：字頻、字集、當量表。清單寫死，少一個就構建失敗。
+    for name in ASSESS {
+        let path = data.join("assess").join(name);
+        assert!(path.is_file(), "{} 不在", path.display());
+        files.push((format!("assess/{name}"), path));
+    }
+
     let mut body = String::from("pub static FILES: &[(&str, &[u8])] = &[\n");
     for (name, path) in &files {
         let packed = pack(path, &out, name);
@@ -39,6 +46,16 @@ fn main() {
     body.push_str("];\n");
     std::fs::write(out.join("data.rs"), body).expect("寫 data.rs");
 }
+
+/// 重算六項指標要的輸入（網站 `public/data` 與 `public/settings` 原樣照抄）。
+const ASSESS: &[&str] = &[
+    "charAbsoluteFrequencySC.json",
+    "charAbsoluteFrequencyTC.json",
+    "charAbsoluteFrequencyZhihu.json",
+    "charAbsoluteFrequencyGuji.json",
+    "charsets.json",
+    "equivTable.json",
+];
 
 /// `{"schemes":[{"key":"…"}, …]}` 裏的每個 `key`，照原序。
 ///

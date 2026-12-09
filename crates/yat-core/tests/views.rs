@@ -167,3 +167,17 @@ fn every_view_builds_for_every_scheme() {
         }
     }
 }
+
+#[test]
+fn recompute_inputs_load() {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let inputs = yat_core::inputs::load(|n| std::fs::read(data.join(n)).ok()).expect("輸入");
+    let sum: f64 = inputs.frequency("北語簡體字頻").values().sum();
+    assert!((sum - 1.0).abs() < 1e-9);
+    // 繁簡聯合逐字取大：比北語多出只在臺標裏的字。
+    assert!(inputs.frequency("繁簡聯合字頻").len() >= inputs.frequency("北語簡體字頻").len());
+    assert_eq!(inputs.table_charset("GB2312").len(), 6763);
+    assert_eq!(inputs.table_charset("通用規範").len(), 8105);
+    assert_eq!(inputs.table_charset("常用國字").len(), 4808);
+    assert!(inputs.equiv.len() > 2000);
+}

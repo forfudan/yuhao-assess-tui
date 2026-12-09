@@ -16,5 +16,11 @@ mkdir -p "$here/data/schemes"
 rm -f "$here"/data/schemes/*.json
 cp "$src"/public/schemes/*.json "$here/data/schemes/"
 cp "$src/public/settings/builtin-schemes.json" "$here/data/schemes.json"
+# 重算六項指標的輸入：字頻四份、字集、當量表。碼表不進這個倉。
+mkdir -p "$here/data/assess"
+for f in charAbsoluteFrequencySC charAbsoluteFrequencyTC charAbsoluteFrequencyZhihu charAbsoluteFrequencyGuji charsets; do
+  cp "$src/public/data/$f.json" "$here/data/assess/"
+done
+cp "$src/public/settings/equivTable.json" "$here/data/assess/"
 echo "抄了 $(ls "$here"/data/schemes/*.json | wc -l | tr -d ' ') 份存檔"
 git -C "$here" diff --stat -- data/ || true

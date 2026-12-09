@@ -7,8 +7,13 @@ name: Build release packages
 #   yuhao-assess-tui-<version>-linux-aarch64.tar.gz
 #   yuhao-assess-tui-<version>-windows-x86_64.zip
 #
-# 方案存檔就在本倉 `data/`，`yat-data` 的 build script 把它壓進二進制，所以只要
-# 檢出這一個倉。
+# 方案存檔就在本倉 `data/`，`yat-data` 的 build script 把它壓進二進制。
+#
+# ⚠️ **兩個倉並排檢出**：`yat-core` 按路徑依賴 `../yuhao-metrics/rust/core`。
+#
+#   $GITHUB_WORKSPACE/
+#     yuhao-assess-tui/   ← 本倉，每個 `run:` 都在這裏
+#     yuhao-metrics/      ← 算法庫（公開倉，不用金鑰）
 #
 # 兩種觸發：
 #   * 發佈一個 GitHub Release：版本是 tag 去掉 `v`，與 Cargo.toml 對不上就停。
@@ -42,8 +47,15 @@ jobs:
     outputs:
       version: ${{ steps.pick.outputs.version }}
       tag: ${{ steps.pick.outputs.tag }}
+    # job 級的 `defaults.run` 整個蓋掉 workflow 級那一份，所以 `shell:` 要再寫一次。
+    defaults:
+      run:
+        shell: bash
+        working-directory: yuhao-assess-tui
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: yuhao-assess-tui
       - id: pick
         run: |
           set -euo pipefail
@@ -101,12 +113,23 @@ jobs:
       # 發布構建的 `--version` 只寫版本號，不帶 `-dev+<提交>`。
       YAT_RELEASE: "1"
       RUSTFLAGS: ${{ matrix.rustflags }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: yuhao-assess-tui
     steps:
       - uses: actions/checkout@v4
+        with:
+          path: yuhao-assess-tui
+      - uses: actions/checkout@v4
+        with:
+          repository: forfudan/yuhao-metrics
+          path: yuhao-metrics
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
+          workspaces: yuhao-assess-tui
 
       # 發出去的就是測過的那棵樹。
       - name: Test
@@ -164,7 +187,8 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: yuhao-assess-tui-${{ needs.version.outputs.version }}-${{ matrix.target }}
-          path: dist/yuhao-assess-tui-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{ matrix.ext }}*
+          # `path:` 按 `$GITHUB_WORKSPACE` 解析，不按 `working-directory`。
+          path: yuhao-assess-tui/dist/yuhao-assess-tui-${{ needs.version.outputs.version }}-${{ matrix.target }}.${{ matrix.ext }}*
           if-no-files-found: error
           retention-days: 14
 

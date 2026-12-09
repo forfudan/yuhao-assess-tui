@@ -9,3 +9,5 @@ publish = false
 
 [dependencies]
 serde_json.workspace = true
+# 算法的黃金版本。與本倉並排放在 `yuhao-ime/` 底下；CI 把它檢出在旁邊。
+yuhao-metrics-core = { path = "../../../yuhao-metrics/rust/core" }

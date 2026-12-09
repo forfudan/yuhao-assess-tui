@@ -5,6 +5,8 @@ pub mod app;
 pub mod archive;
 pub mod doc;
 pub mod format;
+pub mod inputs;
+pub mod jsonc;
 pub mod league;
 pub mod load;
 pub mod views;
