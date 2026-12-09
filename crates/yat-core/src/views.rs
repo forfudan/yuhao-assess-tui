@@ -258,6 +258,15 @@ pub fn maximum_candidates(s: &Scheme) -> Doc {
         ));
     }
     d.dim("最大候選項個數評估輸入法的選字體驗，數值越小表示翻頁次數越少，檢字效率越高。計算考慮了：一、單字全碼和指定字符集，統計每個編碼對應的漢字數量；二、取所有編碼中候選項個數的最大值作爲該字符集的評估指標。");
+    // 網站點「展開全部」看得到的那一份。
+    d.blank();
+    d.heading("對應編碼（全部）");
+    for (key, name) in CANDIDATE_ROWS {
+        let codes = crate::league::as_str_list(sec.get(key).and_then(|r| r.get("編碼列表")));
+        if codes.len() > 3 {
+            d.text(format!("{name}（{} 個）：{}", codes.len(), codes.join(" ")));
+        }
+    }
     d
 }
 
@@ -429,6 +438,23 @@ pub fn short_code_efficiency(s: &Scheme) -> Doc {
     d.dim("本模塊使用前 N 個（最大爲 2000 個）最有效率的簡碼時的平均碼長");
     d.dim("簡碼字的效率取決於漢字字頻 × 節約碼長");
     d.dim("僅考慮簡碼長度小於全碼長度且小於最大碼長的漢字，實際簡碼數量可能小於 N");
+    // 網站點數字看得到的那一份：按效率排好的簡碼字。
+    if let Some(sec) = s.archive.result("簡碼效率分析") {
+        d.blank();
+        d.heading("按效率排名的簡碼字");
+        for f in FREQUENCIES {
+            let chars = sec
+                .get(format!("{f}字頻下之簡碼效率").as_str())
+                .and_then(|v| v.get("完整字符字符串"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let n = chars.chars().count();
+            d.text(format!(
+                "{f}字頻（{n} 個）：{}",
+                if n == 0 { "無" } else { chars }
+            ));
+        }
+    }
     d
 }
 

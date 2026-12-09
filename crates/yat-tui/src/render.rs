@@ -26,21 +26,40 @@ pub fn tone(t: Tone) -> Style {
 }
 
 /// 一段字折成不超過 `width` 格的幾行。
+///
+/// 有空格就在最後一個空格處折（數字與英文不被切開）；中文沒有空格，到邊就折。
 pub fn wrap(text: &str, style: Style, width: usize) -> Vec<Line> {
     let width = width.max(2);
     let mut out = Vec::new();
-    let mut cur = String::new();
+    let mut cur: Vec<&str> = Vec::new();
     let mut used = 0;
     for g in text.graphemes(true) {
         let w = grapheme_width(g);
-        if used + w > width {
-            out.push(vec![Span::new(std::mem::take(&mut cur), style)]);
-            used = 0;
+        if used + w > width && !cur.is_empty() {
+            // 這一行裏最後一個空格之後的那一截搬到下一行，前提是它不到半行。
+            let cut = cur.iter().rposition(|x| *x == " ");
+            let tail_w: usize = cut
+                .map(|i| cur[i + 1..].iter().map(|x| grapheme_width(x)).sum())
+                .unwrap_or(0);
+            match cut {
+                Some(i) if i > 0 && tail_w < width / 2 => {
+                    let tail: Vec<&str> = cur.split_off(i + 1);
+                    cur.pop();
+                    out.push(vec![Span::new(cur.concat(), style)]);
+                    used = tail_w;
+                    cur = tail;
+                }
+                _ => {
+                    out.push(vec![Span::new(cur.concat(), style)]);
+                    cur.clear();
+                    used = 0;
+                }
+            }
         }
-        cur.push_str(g);
+        cur.push(g);
         used += w;
     }
-    out.push(vec![Span::new(cur, style)]);
+    out.push(vec![Span::new(cur.concat(), style)]);
     out
 }
 
@@ -353,4 +372,31 @@ pub fn histogram(h: &Histogram, width: usize) -> Vec<Line> {
         out.push(legend);
     }
     out
+}
+
+#[cfg(test)]
+mod wrap_tests {
+    use super::*;
+
+    fn texts(lines: Vec<Line>) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.iter().map(|s| s.text.clone()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn numbers_are_not_cut() {
+        let got = texts(wrap("當量 1.2766 · 全部 1.2923", Style::default(), 16));
+        assert_eq!(got, vec!["當量 1.2766 ·", "全部 1.2923"]);
+        for l in &got {
+            assert!(crate::width::str_width(l) <= 16);
+        }
+    }
+
+    #[test]
+    fn chinese_breaks_anywhere() {
+        let got = texts(wrap("的是我不有这了就你为", Style::default(), 8));
+        assert_eq!(got, vec!["的是我不", "有这了就", "你为"]);
+    }
 }

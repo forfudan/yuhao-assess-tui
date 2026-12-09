@@ -373,3 +373,128 @@ pub fn as_str_list(v: Option<&Value>) -> Vec<String> {
         })
         .unwrap_or_default()
 }
+
+/// 聯賽表游標所在那一格背後的數：詳情欄的頭幾行。
+pub fn cell_detail(s: &Scheme, kind: Kind, freq: &str, code: Code, column: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    match kind {
+        Kind::StaticCount | Kind::StaticSelections | Kind::Candidates => {
+            let Some(&(title, key)) = CHARSET_COLUMNS.get(column) else {
+                return out;
+            };
+            if let Some(d) = s.archive.result("靜態重碼分析").and_then(|v| v.get(key)) {
+                let n = |f: &str| {
+                    num(d.get(f))
+                        .map(|x| grouped(x as i64))
+                        .unwrap_or("-".into())
+                };
+                let sel = |a: &str, b: &str| match (num(d.get(a)), num(d.get(b))) {
+                    (Some(x), Some(y)) => grouped((x - y) as i64),
+                    _ => "-".into(),
+                };
+                out.push(format!(
+                    "{title}：全碼重碼 {} 字 {} 組（選重 {}）· 簡碼重碼 {} 字 {} 組（選重 {}）",
+                    n("全碼重碼字數"),
+                    n("全碼重碼組數"),
+                    sel("全碼重碼字數", "全碼重碼組數"),
+                    n("簡碼重碼字數"),
+                    n("簡碼重碼組數"),
+                    sel("簡碼重碼字數", "簡碼重碼組數"),
+                ));
+                let cover = num(d.get("字集覆蓋率"))
+                    .map(|c| crate::format::percent(c, 2))
+                    .unwrap_or("-".into());
+                let warn = match num(d.get("字集覆蓋率")) {
+                    Some(c) if c < STATIC_COVERAGE => "（低於 99%，表裏記「缺字」）",
+                    _ => "",
+                };
+                out.push(format!(
+                    "收字 {} / 理論 {} · 覆蓋率 {cover}{warn}",
+                    n("實際字符數"),
+                    n("理論字符數")
+                ));
+            }
+            if kind == Kind::Candidates {
+                if let Some(d) = s.archive.result("候選個數分析").and_then(|v| v.get(key)) {
+                    let codes = as_str_list(d.get("編碼列表"));
+                    out.push(format!(
+                        "最大候選 {} 個，共 {} 個編碼：{}",
+                        num(d.get("最大候選個數"))
+                            .map(js_number)
+                            .unwrap_or("-".into()),
+                        codes.len(),
+                        codes.join(" ")
+                    ));
+                }
+            }
+        }
+        Kind::DynamicSorted | Kind::DynamicListed => {
+            let Some(f) = FREQUENCIES.get(column) else {
+                return out;
+            };
+            let sec = s.archive.result("動態選重分析");
+            let rate = |k: &str, c: &str| {
+                sec.and_then(|v| num(get(v, &[k, c])))
+                    .map(per_myriad)
+                    .unwrap_or("-".into())
+            };
+            let (sorted, listed) = (format!("{f}動態選重率"), format!("{f}動態選重率原序"));
+            out.push(format!(
+                "{f}：頻率降序 全碼 {} · 出簡 {}；原始碼表 全碼 {} · 出簡 {}",
+                rate(&sorted, "全碼"),
+                rate(&sorted, "簡碼"),
+                rate(&listed, "全碼"),
+                rate(&listed, "簡碼"),
+            ));
+            let cs = dynamic_charset(f);
+            let cover = s
+                .archive
+                .result("靜態重碼分析")
+                .and_then(|v| num(get(v, &[cs, "字集覆蓋率"])));
+            if let Some(c) = cover {
+                out.push(format!(
+                    "判缺字看 {cs} 的覆蓋率 {}（門檻 97.5%）· 現在看的是{}",
+                    crate::format::percent(c, 2),
+                    code.label()
+                ));
+            }
+        }
+        Kind::Speed => {
+            if let Some(sec) = s.archive.result("速度當量分析") {
+                let row = SPEED_COLUMNS
+                    .iter()
+                    .map(|(t, suffix)| {
+                        let v = num(sec.get(format!("{freq}字頻{suffix}").as_str()));
+                        format!("{t} {}", v.map(|x| to_fixed(x, 4)).unwrap_or("-".into()))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                out.push(format!("{freq}字頻：{row}"));
+            }
+        }
+        Kind::ShortCode => {
+            let key = format!("{freq}字頻下之簡碼效率");
+            if let Some(d) = s.archive.result("簡碼效率分析").and_then(|v| v.get(&key)) {
+                let chars: Vec<char> = d
+                    .get("完整字符字符串")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .chars()
+                    .collect();
+                let n = SHORT_CODE_NS.get(column).copied().unwrap_or(0) as usize;
+                let head: String = chars.iter().take(n).collect();
+                out.push(format!(
+                    "{freq}字頻，效率最高的前 {} 個簡碼字（共 {} 個有效簡碼）：{}",
+                    n.min(chars.len()),
+                    chars.len(),
+                    if head.is_empty() {
+                        "無".to_string()
+                    } else {
+                        head
+                    }
+                ));
+            }
+        }
+    }
+    out
+}

@@ -381,6 +381,16 @@ fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
     let a = &s.archive;
     let w = inner.width as usize;
     let mut lines: Vec<Line> = Vec::new();
+    // 聯賽表：先寫游標那一格背後的數。
+    if let View::League(kind) = app.view() {
+        let cell = league::cell_detail(s, kind, app.frequency_name(), app.code, app.column);
+        for c in &cell {
+            lines.extend(wrap(c, theme::header(), w));
+        }
+        if !cell.is_empty() {
+            lines.push(Vec::new());
+        }
+    }
     let mut head = vec![Span::new(s.name.clone(), theme::heading())];
     for v in [
         s.group.as_str(),
