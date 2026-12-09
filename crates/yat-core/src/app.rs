@@ -224,6 +224,12 @@ impl App {
         }
     }
 
+    /// 點聯賽表的列頭：同 `s`，只是列由點擊決定。
+    pub fn sort_by(&mut self, column: usize) {
+        self.column = column;
+        self.apply(Action::Sort);
+    }
+
     fn step(&mut self, action: Action) {
         let half = (self.main_height / 2).max(1);
         let delta: isize = match action {

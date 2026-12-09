@@ -10,7 +10,7 @@ use yat_core::league::{self, Kind};
 
 use crate::chrome::{frame, THICK, THIN};
 use crate::keys::keys_of;
-use crate::layout::{seats, Seats};
+use crate::layout::{seats, LeagueSeats, Seats};
 use crate::put::{clear, paint, put, put_line, Line, Span};
 use crate::render::{self, pad, wrap, GAP};
 use crate::theme;
@@ -20,10 +20,10 @@ use crate::width::{elide, str_width};
 pub fn draw(buf: &mut Buffer, app: &mut App) -> Seats {
     let area = buf.area;
     clear(buf, area);
-    let s = seats(area);
+    let mut s = seats(area);
     schemes(buf, app, s.schemes);
     views(buf, app, s.views);
-    main(buf, app, s.main);
+    s.league = main(buf, app, s.main);
     if s.detail.height > 0 {
         detail(buf, app, s.detail);
     }
@@ -124,7 +124,7 @@ fn views(buf: &mut Buffer, app: &App, rect: Rect) {
     }
 }
 
-fn main(buf: &mut Buffer, app: &mut App, rect: Rect) {
+fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
     match app.view() {
         View::League(kind) => league_panel(buf, app, rect, kind),
         View::Single(a) => {
@@ -152,11 +152,12 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) {
             for (i, l) in lines.iter().skip(app.main_scroll).take(h).enumerate() {
                 put_line(buf, inner.x, inner.y + i as u16, l, inner.width);
             }
+            None
         }
     }
 }
 
-fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) {
+fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) -> Option<LeagueSeats> {
     let title = format!("對比 — {}", kind.label());
     let t = app.league_table(kind);
     let at = t
@@ -167,7 +168,7 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) {
     let foot = format!("{}/{}", at + 1, t.rows.len());
     let inner = panel(buf, app, rect, Panel::Main, &title, Some(foot));
     if inner.width == 0 || inner.height == 0 {
-        return;
+        return None;
     }
     let focused = app.focus == Panel::Main && !app.help;
     let mut y = inner.y;
@@ -198,7 +199,7 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) {
         );
     }
     if body_h < 2 {
-        return;
+        return None;
     }
 
     // 列寬：方案名一列凍住，數據列按可見與否橫向捲。
@@ -281,12 +282,21 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) {
     if cols.last().is_some_and(|(c, _)| *c + 1 < widths.len()) {
         put(buf, inner.right() - 1, y, ">", theme::dim(), 1);
     }
+    let mut seat = LeagueSeats {
+        header_y: y,
+        rows: Vec::new(),
+        columns: cols
+            .iter()
+            .map(|&(c, cx)| (cx, cx + widths[c] as u16, c))
+            .collect(),
+    };
     y += 1;
     let h = (body_h - 1) as usize;
     app.main_height = h;
     let top = window(at, t.rows.len(), h);
     for (i, r) in t.rows.iter().enumerate().skip(top).take(h) {
         let ry = y + (i - top) as u16;
+        seat.rows.push((ry, r.scheme));
         let selected = i == at;
         let base = if selected {
             theme::cursor(focused)
@@ -330,6 +340,7 @@ fn league_panel(buf: &mut Buffer, app: &mut App, rect: Rect, kind: Kind) {
             );
         }
     }
+    Some(seat)
 }
 
 fn detail(buf: &mut Buffer, app: &App, rect: Rect) {

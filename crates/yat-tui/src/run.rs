@@ -88,7 +88,7 @@ pub fn key_of(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
 }
 
 /// 點擊與滾輪：按上一幀記下的佈局查，不重算。
-fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16) {
+pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16) {
     let at = Position::new(x, y);
     let hit = |r: Rect| r.contains(at);
     let panel = [
@@ -131,6 +131,25 @@ fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16) {
                             app.main_scroll = 0;
                             app.column = 0;
                             app.sort = None;
+                        }
+                    }
+                }
+                Panel::Main => {
+                    if let Some(l) = &seats.league {
+                        let col = l
+                            .columns
+                            .iter()
+                            .find(|(a, b, _)| x >= *a && x < *b)
+                            .map(|c| c.2);
+                        if y == l.header_y {
+                            if let Some(c) = col {
+                                app.sort_by(c);
+                            }
+                        } else if let Some(&(_, scheme)) = l.rows.iter().find(|(ry, _)| *ry == y) {
+                            app.scheme = scheme;
+                            if let Some(c) = col {
+                                app.column = c;
+                            }
                         }
                     }
                 }

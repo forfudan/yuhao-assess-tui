@@ -4,13 +4,24 @@
 use ratatui::layout::Rect;
 
 /// 每個面板畫在哪：畫完記下來，點擊按記錄查，事件處理裏不重算佈局。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Seats {
     pub schemes: Rect,
     pub views: Rect,
     pub main: Rect,
     pub detail: Rect,
     pub status: Rect,
+    /// 聯賽表畫在哪：表頭一行、每一行對應的方案、每一列的橫向範圍。
+    pub league: Option<LeagueSeats>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LeagueSeats {
+    pub header_y: u16,
+    /// （行的 y, 方案下標）。
+    pub rows: Vec<(u16, usize)>,
+    /// （起, 止（不含）, 數據列下標）。
+    pub columns: Vec<(u16, u16, usize)>,
 }
 
 /// 指標欄要的高度：16 行內容加上下兩條邊。
@@ -56,5 +67,6 @@ pub fn seats(area: Rect) -> Seats {
         main,
         detail,
         status,
+        league: None,
     }
 }

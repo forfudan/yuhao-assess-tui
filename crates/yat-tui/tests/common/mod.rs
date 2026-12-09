@@ -1,4 +1,6 @@
 //! 金樣幀：逐字節比對。`UPDATE_GOLDEN=1 cargo test` 重寫。
+// 每個測試程序各用其中一部分。
+#![allow(dead_code)]
 
 use std::path::PathBuf;
 
