@@ -1,2 +1,18 @@
-# 金樣幀逐字節比對，存檔原樣照抄：Windows 的檢出不許換成 CRLF。
+# Normalise line endings so a macOS/Windows switch never shows a whole-file
+# diff on a machine with core.autocrlf=true.
 * text=auto eol=lf
+
+# bash treats a trailing \r as part of the token — `set -eo pipefail\r`
+# fails with "invalid option name". Pin them to LF.
+*.sh text eol=lf
+
+# Windows-native scripts keep CRLF
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+
+# Never touch binaries
+*.png binary
+*.zip binary
+*.gz  binary
+*.zst binary
