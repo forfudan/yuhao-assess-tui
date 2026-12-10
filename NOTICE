@@ -1,0 +1,20 @@
+yuhao-assess-tui
+Copyright 2026 forfudan (夢澤閑客)
+
+本倉的代碼以 Apache License 2.0 發佈（見 LICENSE）。
+
+data/ 底下的檔不在此列：它們是從宇浩測評網站（https://github.com/forfudan/yuhao-assess）
+的 public/ 原樣抄來的方案存檔、字頻表、字集表、當量表與語料，仍按那個倉的許可發佈，即
+Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International
+（CC BY-NC-ND 4.0，https://creativecommons.org/licenses/by-nc-nd/4.0/）。二進制把這些檔
+原樣壓縮後打進去，所以散佈二進制時這一部分照那個許可：署名、非商業、不改動。
+
+The code in this repository is licensed under the Apache License 2.0 (see LICENSE).
+
+The files under data/ are not: they are the scheme archives, frequency tables, character-set
+tables, equivalence table and corpus copied unchanged from public/ of the Yuhao assessor website
+(https://github.com/forfudan/yuhao-assess), and they remain under that repository's licence,
+Creative Commons Attribution-NonCommercial-NoDerivatives 4.0 International (CC BY-NC-ND 4.0,
+https://creativecommons.org/licenses/by-nc-nd/4.0/). The binary embeds them unchanged
+(compressed), so when you redistribute the binary that part follows that licence: attribution,
+non-commercial, no derivatives.

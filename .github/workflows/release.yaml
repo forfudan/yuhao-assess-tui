@@ -151,7 +151,7 @@ jobs:
           [[ "${{ runner.os }}" == Windows ]] && EXE=".exe"
           mkdir -p "${STAGE}/bin"
           cp "target/release/yuhao-assess-tui${EXE}" "${STAGE}/bin/"
-          cp LICENSE "${STAGE}/"
+          cp LICENSE NOTICE "${STAGE}/"
           case "${{ matrix.ext }}" in
             zip) ( cd dist && 7z a -tzip -mx=9 "${PKG}.zip" "${PKG}" > /dev/null ) ;;
             *)   ( cd dist && tar -czf "${PKG}.tar.gz" "${PKG}" ) ;;

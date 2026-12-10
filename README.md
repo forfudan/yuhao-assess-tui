@@ -167,6 +167,11 @@ UPDATE_GOLDEN=1 cargo test -p yat-tui   # 重寫金樣幀（crates/yat-tui/tests
 
 ---
 
+## 許可
+
+代碼以 Apache-2.0 發佈（`LICENSE`）。`data/` 底下從網站抄來的存檔與輸入表仍按網站的
+CC BY-NC-ND 4.0，二進制裏的那一部分亦然；詳見 `NOTICE`。
+
 ## English
 
 A terminal edition of the Yuhao input-method assessor ([assess.shurufa.app](https://assess.shurufa.app)):
@@ -233,3 +238,7 @@ or `narrow` overrides it.
 
 **Development.** `cargo test --workspace`; `UPDATE_GOLDEN=1 cargo test -p yat-tui` rewrites the
 golden frames in `crates/yat-tui/tests/golden/`.
+
+**Licence.** The code is Apache-2.0 (`LICENSE`). The archives and input tables under `data/`,
+copied from the website, stay under the website's CC BY-NC-ND 4.0, and so does that part of the
+binary; see `NOTICE`.
