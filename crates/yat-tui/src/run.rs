@@ -145,6 +145,27 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
                     }
                 }
                 Panel::Main => {
+                    // 單方案視圖的表：點一下停游標，再點同一格打開詳情（同網站點數值）。
+                    if let Some(&(_, _, _, r, c)) = seats
+                        .cells
+                        .iter()
+                        .find(|(cy, x0, x1, _, _)| *cy == y && x >= *x0 && x < *x1)
+                    {
+                        if let Some(doc) = app.current_doc() {
+                            let at = doc
+                                .pick
+                                .as_ref()
+                                .and_then(|p| p.columns.iter().position(|&k| k == c));
+                            if let Some(ci) = at {
+                                if app.cursor == (r, ci) {
+                                    app.apply(Action::Enter);
+                                } else {
+                                    app.cursor = (r, ci);
+                                }
+                            }
+                        }
+                        return;
+                    }
                     if let Some(l) = &seats.league {
                         let col = l
                             .columns

@@ -95,6 +95,8 @@ pub struct Bin {
     pub reference: Option<f64>,
     /// 中心在 90% VaR 以上：紅色那一成。
     pub tail: bool,
+    /// 這一箱的原始樣本數（平滑前）。
+    pub count: f64,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +106,8 @@ pub struct Histogram {
     pub max: f64,
     /// （標籤, 值）：平均數、中位數、90% VaR、90% CVaR。
     pub markers: Vec<(String, f64)>,
+    /// 游標停在哪一箱（網站滑鼠懸停的那一箱）。
+    pub cursor: Option<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

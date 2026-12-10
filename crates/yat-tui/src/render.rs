@@ -96,24 +96,35 @@ pub struct CursorSpot {
     pub x1: usize,
 }
 
+/// 可點那張表的一格畫在哪：（行號, 起格, 止格, 表的行, 表的列）。
+pub type CellSpot = (usize, usize, usize, usize, usize);
+
 /// 同 [`render`]，可點那張表的 `cursor`（行, 列）那一格反白，並交回它畫在哪。
 pub fn render_with(
     doc: &Doc,
     width: usize,
     cursor: Option<(usize, usize)>,
-) -> (Vec<Line>, Option<CursorSpot>) {
+) -> (Vec<Line>, Option<CursorSpot>, Vec<CellSpot>) {
     let mut out = Vec::new();
     let mut spot = None;
+    let mut cells = Vec::new();
     let pick = doc.pick.as_ref().map(|p| p.block);
     for (i, b) in doc.blocks.iter().enumerate() {
         if Some(i) == pick {
-            if let (Block::Table(t), Some(c)) = (b, cursor) {
-                let (lines, at) = table_with(t, Some(c));
+            if let Block::Table(t) = b {
+                let (lines, at, all) = table_spots(t, cursor);
                 spot = at.map(|(line, x0, x1)| CursorSpot {
                     line: out.len() + line,
                     x0,
                     x1,
                 });
+                let base = out.len();
+                let columns = doc.pick.as_ref().map(|p| &p.columns);
+                cells = all
+                    .into_iter()
+                    .filter(|c| columns.is_some_and(|cs| cs.contains(&c.4)))
+                    .map(|(l, x0, x1, r, c)| (base + l, x0, x1, r, c))
+                    .collect();
                 out.extend(lines);
                 continue;
             }
@@ -132,7 +143,7 @@ pub fn render_with(
             Block::Histogram(h) => out.extend(histogram(h, width)),
         }
     }
-    (out, spot)
+    (out, spot, cells)
 }
 
 /// `標籤：[甲] 乙 丙  (t)`
@@ -173,16 +184,19 @@ pub fn column_widths(t: &Table) -> Vec<usize> {
 pub const GAP: usize = 2;
 
 pub fn table(t: &Table) -> Vec<Line> {
-    table_with(t, None).0
+    table_spots(t, None).0
 }
 
-/// 同 [`table`]，`cursor`（行, 列）那一格反白；交回（那一格在第幾行, 起格, 止格）。
-pub fn table_with(
+/// 同 [`table`]，`cursor`（行, 列）那一格反白；交回（那一格在第幾行, 起格, 止格），
+/// 與每一格畫在哪（點擊用）。
+#[allow(clippy::type_complexity)]
+pub fn table_spots(
     t: &Table,
     cursor: Option<(usize, usize)>,
-) -> (Vec<Line>, Option<(usize, usize, usize)>) {
+) -> (Vec<Line>, Option<(usize, usize, usize)>, Vec<CellSpot>) {
     let widths = column_widths(t);
     let mut spot = None;
+    let mut cells = Vec::new();
     let mut out = Vec::new();
     let mut head = Vec::new();
     for (i, (h, a)) in t.columns.iter().enumerate() {
@@ -204,6 +218,7 @@ pub fn table_with(
             let w = widths.get(i).copied().unwrap_or(0);
             let text = pad(&c.text, w, a);
             let tw = str_width(&text);
+            cells.push((out.len(), x, x + tw, ri, i));
             if cursor == Some((ri, i)) {
                 spot = Some((out.len(), x, x + tw));
                 line.push(Span::new(text, theme::cursor_cell()));
@@ -214,7 +229,7 @@ pub fn table_with(
         }
         out.push(line);
     }
-    (out, spot)
+    (out, spot, cells)
 }
 
 // ── 鍵盤 ────────────────────────────────────────────────────────────────
@@ -296,7 +311,7 @@ pub fn bin_cells() -> usize {
 
 /// 給定寬度放得下幾箱，最多 56（網站的箱數）。
 pub fn bins_for(width: usize) -> usize {
-    (width.saturating_sub(Y_LABEL) / bin_cells()).clamp(8, 56)
+    (width.saturating_sub(Y_LABEL) / bin_cells()).clamp(8, yat_core::views::DEFAULT_BINS)
 }
 
 fn nice_step(x: f64) -> f64 {
@@ -338,10 +353,14 @@ pub fn histogram(h: &Histogram, width: usize) -> Vec<Line> {
             pad(&label, Y_LABEL - 1, Align::Right) + " ",
             theme::dim(),
         )];
-        for b in &h.bins {
+        for (bi, b) in h.bins.iter().enumerate() {
             let eighths = (b.share / top * (BAR_ROWS * 8) as f64).round() as i64 - (row * 8) as i64;
             let fill = eighths.clamp(0, 8) as usize;
-            let colour = if b.tail { Color::Red } else { Color::Blue };
+            let colour = match (h.cursor == Some(bi), b.tail) {
+                (true, _) => Color::Yellow,
+                (false, true) => Color::Red,
+                (false, false) => Color::Blue,
+            };
             if fill > 0 {
                 line.push(Span::new(cell(EIGHTHS[fill]), Style::default().fg(colour)));
                 continue;
@@ -372,11 +391,17 @@ pub fn histogram(h: &Histogram, width: usize) -> Vec<Line> {
             axis[at(*v)] = cell(marks[i.min(3)]);
         }
     }
+    if let Some(c) = h.cursor.filter(|&c| c < n) {
+        axis[c] = cell("▲");
+    }
     let mut line = vec![Span::new(" ".repeat(Y_LABEL), theme::dim())];
     for g in axis {
         let style = match g.trim() {
             "V" | "C" => theme::warn().add_modifier(Modifier::BOLD),
             "a" | "m" => Style::default().add_modifier(Modifier::BOLD),
+            "▲" => Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
             _ => theme::dim(),
         };
         line.push(Span::new(g, style));

@@ -116,6 +116,7 @@ fn the_shared_range_comes_from_both_charts_and_the_reference() {
             reference: Some(joy),
             bins: 56,
             sampling: (100, 20_000),
+            bin: None,
         },
     );
     let h = d
@@ -185,6 +186,7 @@ fn every_view_builds_for_every_scheme() {
                     reference: s.first(),
                     bins: 30,
                     sampling: (100, 20_000),
+                    bin: Some(tier * 7),
                 },
             );
         }

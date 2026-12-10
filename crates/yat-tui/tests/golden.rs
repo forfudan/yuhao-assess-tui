@@ -45,6 +45,8 @@ fn drills() {
     );
     // 候選個數：GB2312 那一行的全部編碼；沒有碼表，說怎麼取。
     check("drill-candidates", "2jjjjjjjjjj3\\{enter}", 120, 30);
+    // 連續當量：h/l 開直方圖的游標，下面寫那一箱的範圍與樣本數。
+    check("continuous-bin", "2Gkk3lll", 120, 50);
     // 動態選重：要碼表的一格，提示按 c。
     check("drill-dynamic-needs-table", "2jjjjjjjjj3\\{enter}", 100, 24);
 }

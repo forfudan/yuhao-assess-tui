@@ -23,7 +23,9 @@ pub fn draw(buf: &mut Buffer, app: &mut App) -> Seats {
     let mut s = seats(area);
     schemes(buf, app, s.schemes);
     views(buf, app, s.views);
-    s.league = main(buf, app, s.main);
+    let (league, cells) = main(buf, app, s.main);
+    s.league = league;
+    s.cells = cells;
     if s.detail.height > 0 {
         detail(buf, app, s.detail);
     }
@@ -135,9 +137,11 @@ fn views(buf: &mut Buffer, app: &mut App, rect: Rect) {
     }
 }
 
-fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
+type CellSeats = Vec<(u16, u16, u16, usize, usize)>;
+
+fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> (Option<LeagueSeats>, CellSeats) {
     match app.view() {
-        View::League(kind) => league_panel(buf, app, rect, kind),
+        View::League(kind) => (league_panel(buf, app, rect, kind), Vec::new()),
         View::Single(a) => {
             let name = app.selected().map(|s| s.name.clone()).unwrap_or_default();
             let drill = app.drill_doc();
@@ -151,6 +155,7 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
             let width = inner.width as usize;
             let h = inner.height as usize;
             app.panel_heights[2] = h;
+            let mut cells = Vec::new();
             let lines = match drill {
                 Some(d) => {
                     let lines = render::render(&d, width);
@@ -158,12 +163,15 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
                     lines
                 }
                 None => {
-                    let doc = app.doc(a, render::bins_for(width));
+                    let bins = render::bins_for(width);
+                    app.bin = app.bin.map(|b| b.min(bins - 1));
+                    let doc = app.doc(a, bins);
                     let cell = app.cursor_cell(&doc);
                     if let (Some((r, c)), Some(p)) = (cell, &doc.pick) {
                         app.cursor = (r, p.columns.iter().position(|&x| x == c).unwrap_or(0));
                     }
-                    let (lines, spot) = render::render_with(&doc, width, cell);
+                    let (lines, spot, all) = render::render_with(&doc, width, cell);
+                    cells = all;
                     let max_top = lines.len().saturating_sub(h);
                     if let Some(sp) = spot {
                         // 游標那一格留在窗口裏；在第一行時連表頭與上面的說明一起看得到，
@@ -225,7 +233,24 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
                 let l = crate::put::crop(l, app.main_hscroll);
                 put_line(buf, inner.x, inner.y + i as u16, &l, inner.width);
             }
-            None
+            // 看得見的格記下來，點擊按它查。
+            let left = app.main_hscroll;
+            let seats = cells
+                .into_iter()
+                .filter(|&(line, x0, x1, _, _)| {
+                    line >= top && line < top + h && x1 > left && x0 < left + width
+                })
+                .map(|(line, x0, x1, r, c)| {
+                    (
+                        inner.y + (line - top) as u16,
+                        inner.x + x0.saturating_sub(left) as u16,
+                        inner.x + (x1 - left).min(width) as u16,
+                        r,
+                        c,
+                    )
+                })
+                .collect();
+            (None, seats)
         }
     }
 }
@@ -654,6 +679,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
                 }
                 yat_core::app::Analysis::Continuous => {
                     hints.extend([
+                        Action::Right,
                         Action::NextFrequency,
                         Action::NextTier,
                         Action::NextReference,
@@ -670,6 +696,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
         }
     }
     hints.extend([Action::Help, Action::Quit]);
+    let on_chart = app.view() == View::Single(yat_core::app::Analysis::Continuous);
     let mut line: Line = Vec::new();
     for a in hints {
         let keys = match a {
@@ -682,6 +709,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
         let what = match a {
             Action::Focus(_) => "換欄",
             Action::Down => "上下",
+            Action::Right if on_chart => "直方圖",
             Action::Right => "換列",
             Action::Sort => "排序",
             Action::NextFrequency => "字頻",

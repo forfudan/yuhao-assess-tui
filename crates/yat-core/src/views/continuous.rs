@@ -60,6 +60,9 @@ fn normal_pdf(x: f64, mu: f64, sigma: f64) -> f64 {
 }
 
 /// 連續當量那一頁的選擇。
+/// 直方圖最多幾箱（網站是 56）。
+pub const DEFAULT_BINS: usize = 56;
+
 #[derive(Debug, Clone, Copy)]
 pub struct ContinuousChoice<'a> {
     pub frequency: &'a str,
@@ -71,6 +74,8 @@ pub struct ContinuousChoice<'a> {
     pub bins: usize,
     /// 重算時要用的（窗口, 抽樣次數）。
     pub sampling: (usize, usize),
+    /// 直方圖上游標停的那一箱（h/l 移）。
+    pub bin: Option<usize>,
 }
 
 struct Stat<'a>(&'a Value);
@@ -345,6 +350,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         lo,
         hi,
         ch.bins,
+        ch.bin,
     );
     if let Some(st) = short {
         d.blank();
@@ -358,6 +364,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
             lo,
             hi,
             ch.bins,
+            ch.bin,
         );
     }
 
@@ -491,6 +498,7 @@ fn chart(
     lo: f64,
     hi: f64,
     bins: usize,
+    cursor: Option<usize>,
 ) {
     let st = Stat(stat);
     d.heading(title);
@@ -516,7 +524,7 @@ fn chart(
         .map(unpack_distribution)
         .unwrap_or_default();
     let bins = bins.max(4);
-    let (smooth, _, total) = rebin(&dist, bins, lo, hi);
+    let (smooth, raw, total) = rebin(&dist, bins, lo, hi);
     let width = (hi - lo) / bins as f64;
     let var = st.f("九零分位數");
     let out = smooth
@@ -531,9 +539,12 @@ fn chart(
                 share: if total > 0.0 { c / total } else { 0.0 },
                 reference: reference.map(|(mu, sigma)| normal_pdf(center, mu, sigma) * width),
                 tail: center >= var,
+                count: raw[i],
             }
         })
-        .collect();
+        .collect::<Vec<_>>();
+    let cursor = cursor.map(|c| c.min(bins - 1));
+    let out_bins = out.clone();
     d.push(Block::Histogram(Histogram {
         bins: out,
         min: lo,
@@ -544,5 +555,20 @@ fn chart(
             ("90% VaR".into(), var),
             ("90% CVaR".into(), st.f("九零條件分位數")),
         ],
+        cursor,
     }));
+    // 游標那一箱：網站懸停提示的兩行。
+    if let Some(b) = cursor.and_then(|c| out_bins.get(c)) {
+        let samples = st.f("樣本數");
+        d.text(format!(
+            "▲ 當量 {} – {}：{} 個樣本（{}）",
+            to_fixed(b.lower, 3),
+            to_fixed(b.upper, 3),
+            grouped(b.count as i64),
+            match samples > 0.0 {
+                true => percent(b.count / samples, 2),
+                false => "-".into(),
+            }
+        ));
+    }
 }

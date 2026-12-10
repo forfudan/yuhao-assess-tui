@@ -158,6 +158,8 @@ pub struct App {
     pub sampling: yuhao_metrics_core::continuous::SamplingOptions,
     /// 要寫進剪貼板的字；界面那一層取走後送 OSC 52。
     pub clipboard: Option<String>,
+    /// 連續當量直方圖上的游標（第幾箱）；`None` 是沒開。
+    pub bin: Option<usize>,
 }
 
 impl App {
@@ -198,6 +200,7 @@ impl App {
             request: None,
             sampling: Default::default(),
             clipboard: None,
+            bin: None,
         }
     }
 
@@ -310,6 +313,8 @@ impl App {
                 } else if !self.query.is_empty() && self.focus == Panel::Main {
                     self.query.clear();
                     self.main_scroll = 0;
+                } else if self.bin.is_some() && self.focus == Panel::Main {
+                    self.bin = None;
                 } else if matches!(self.focus, Panel::Main | Panel::Detail) {
                     self.focus = Panel::Views;
                 }
@@ -474,6 +479,13 @@ impl App {
                         true => (self.column + 1).min(n.saturating_sub(1)),
                         false => self.column.saturating_sub(1),
                     };
+                } else if self.view() == View::Single(Analysis::Continuous) {
+                    // 直方圖的游標：第一下停在中間，之後左右走；畫的那一層按箱數夾回來。
+                    self.bin = Some(match (self.bin, right) {
+                        (None, _) => crate::views::DEFAULT_BINS / 2,
+                        (Some(b), true) => b + 1,
+                        (Some(b), false) => b.saturating_sub(1),
+                    });
                 } else if let Some(n) = self
                     .pick_columns()
                     .filter(|&n| n > 1 && self.drill.is_none())
@@ -503,6 +515,14 @@ impl App {
             text: text.into(),
             error,
         });
+    }
+
+    /// 現在這一頁單方案視圖的文檔（聯賽表與打開了詳情時是 `None`）。
+    pub fn current_doc(&self) -> Option<crate::doc::Doc> {
+        match self.view() {
+            View::Single(a) if self.drill.is_none() => Some(self.doc(a, 40)),
+            _ => None,
+        }
     }
 
     /// 單方案視圖裏可點那張表有幾列可停；沒有可點的表是 `None`。
@@ -737,6 +757,7 @@ impl App {
                     reference: self.reference.and_then(|i| self.schemes.get(i)),
                     bins,
                     sampling: (self.sampling.window, self.sampling.samples),
+                    bin: self.bin,
                 },
             ),
         }

@@ -13,6 +13,8 @@ pub struct Seats {
     pub status: Rect,
     /// 聯賽表畫在哪：表頭一行、每一行對應的方案、每一列的橫向範圍。
     pub league: Option<LeagueSeats>,
+    /// 單方案視圖裏可點那張表的格：（y, 起 x, 止 x（不含）, 表的行, 表的列）。
+    pub cells: Vec<(u16, u16, u16, usize, usize)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -68,5 +70,6 @@ pub fn seats(area: Rect) -> Seats {
         detail,
         status,
         league: None,
+        cells: Vec::new(),
     }
 }
