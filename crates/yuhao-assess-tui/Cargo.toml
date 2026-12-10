@@ -17,3 +17,6 @@ yat-data = { path = "../yat-data" }
 yat-tui = { path = "../yat-tui" }
 ureq.workspace = true
 yuhao-metrics-core = { path = "../../../yuhao-metrics/rust/core" }
+
+[dev-dependencies]
+serde_json.workspace = true

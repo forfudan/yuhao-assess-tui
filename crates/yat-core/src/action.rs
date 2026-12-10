@@ -47,6 +47,8 @@ pub enum Action {
     PrevSamples,
     /// 把彈出清單裏的字複製到剪貼板（OSC 52）。
     Copy,
+    /// 匯出選中的方案 JSON（網站「匯出方案」）。
+    Export,
     Help,
     Quit,
 }
@@ -112,6 +114,7 @@ impl Action {
             Action::NextSamples => "samples.next",
             Action::PrevSamples => "samples.prev",
             Action::Copy => "copy",
+            Action::Export => "export",
             Action::Help => "help",
             Action::Quit => "quit",
         }
@@ -156,6 +159,7 @@ impl Action {
             Action::NextSamples => "連續當量：下一個抽樣次數",
             Action::PrevSamples => "連續當量：上一個抽樣次數",
             Action::Copy => "複製彈出清單裏的字",
+            Action::Export => "匯出選中的方案 JSON（網站「匯出方案」，寫到當前目錄）",
             Action::Help => "幫助",
             Action::Quit => "退出",
         }

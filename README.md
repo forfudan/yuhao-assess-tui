@@ -10,6 +10,7 @@ yat                                   # 比較自帶的 28 個方案
 yat 我的方案.json                      # 再加上網站「匯出方案」得到的檔，標成「本地」
 yat 碼表.txt --scheme=配置.jsonc       # 現算這張碼表的六項測評與連續當量，標成「重算」
 yat --scheme-template > 配置.jsonc     # 一份方案配置模板
+yat 碼表.txt --format=json             # 不開界面，印出結果（同網站 CLI；table 是「路徑<TAB>值」）
 yat --shot=120x40                     # 不開終端，畫一幀印出來
 ```
 
@@ -32,6 +33,10 @@ yat --shot=120x40                     # 不開終端，畫一幀印出來
   選重鍵與編碼用鍵的衝突。
 - **連續當量**：`w`／`n` 換窗口長度與抽樣次數，`c` 按新的參數重算。
 - **`o` 打開**另一份方案存檔或碼表，不必重開。
+- **`e` 匯出**選中的方案 JSON 到當前目錄：網站「匯出方案」的檔名（`標識符-方案名-作者-版本.json`）與內容，
+  逐字節相同；同名的檔已在就加「 (1)」，不蓋掉。
+- **記得上一次**：移出聯賽表的方案、按 `o` 打開過的檔（下次啓動重開），存在
+  `~/.config/yuhao-assess-tui/state.json`；`x` 拿掉的就忘了。
 - 方案欄裏按 `空格` 把一個方案移出或放回聯賽表，`a` 全選或只留這一個（網站的「選擇對比方案」）。
 
 ## 安裝
@@ -128,6 +133,7 @@ scripts/build.sh
 | `n` | 連續當量：下一個抽樣次數 |
 | `N` | 連續當量：上一個抽樣次數 |
 | `y` | 複製彈出清單裏的字 |
+| `e` | 匯出選中的方案 JSON（網站「匯出方案」，寫到當前目錄） |
 | `?` | 幫助 |
 | `q` `C-c` | 退出 |
 <!-- keys:end -->
@@ -135,7 +141,7 @@ scripts/build.sh
 ## 數據
 
 二進制自帶網站的方案存檔（`data/`），壓縮後打進去；比較方案不聯網，數字與網站逐字相同，
-也從不寫回存檔。重算碼表要的字頻、字集、當量表與語料也一併帶着，碼表本身不帶：要碼表時按 `c`
+也從不寫回存檔（只寫你按 `e` 匯出的檔、`--output` 給的檔與上面那份狀態檔）。重算碼表要的字頻、字集、當量表與語料也一併帶着，碼表本身不帶：要碼表時按 `c`
 照存檔裏的「碼表下載鏈接」抓（與網站同一處），只留在記憶體裏，不寫任何檔。
 
 更新存檔：`scripts/sync-data.sh`（從旁邊的 `yuhao-assess` 倉照抄）。
@@ -174,6 +180,7 @@ yat                       # compare the 28 built-in schemes
 yat my-scheme.json        # add a scheme exported from the website, marked as local
 yat table.txt --scheme=config.jsonc   # compute all seven analyses from a code table
 yat --shot=120x40         # draw one frame to stdout, no terminal needed
+yat table.txt --format=json   # print the results without a UI, like the website CLI
 ```
 
 A code table's scheme config has the website CLI's shape (`--scheme-template` prints one) and may
@@ -200,6 +207,10 @@ Inside the app:
   plus separator, hash, code-length distribution and selection-key conflicts.
 - **Continuous equivalent**: `w` and `n` change the window and sample count; `c` recomputes.
 - **`o` opens** another scheme archive or code table without restarting.
+- **`e` exports** the selected scheme as JSON into the current directory, byte-identical to the
+  website's export and under its file name; an existing file is never overwritten.
+- **It remembers** which schemes are out of the league table and which files you opened with `o`
+  (reopened at launch), in `~/.config/yuhao-assess-tui/state.json`.
 - In the scheme panel, `Space` takes a scheme out of the league table or puts it back, and `a`
   selects all or only the current one. `NO_COLOR` turns colours off.
 

@@ -124,7 +124,7 @@ fn other_sampling_reruns_only_the_continuous_section() {
 fn a_changed_table_becomes_a_second_row() {
     const NEW: &str = "的\td\n的\tdeee\n一\ty\n一\tyyyy\n是\ts\n是\tsfgh\n";
     match recompute(&env(NEW), toy_scheme(), small()) {
-        Outcome::Add { scheme, note } => {
+        Outcome::Add { scheme, note, .. } => {
             assert_eq!(scheme.name, "玩具");
             assert!(scheme.key.starts_with("toy@"));
             assert_eq!(scheme.origin, Origin::Computed(URL.into()));
@@ -477,4 +477,70 @@ fn a_drill_closes_when_the_next_scheme_has_no_such_cell_and_the_bin_resets() {
     assert!(app.bin.is_some());
     app.select_view_row(view_row(yat_core::app::Analysis::Static));
     assert!(app.bin.is_none());
+}
+
+#[test]
+fn export_writes_the_website_file_and_never_overwrites() {
+    let dir = std::env::temp_dir().join(format!("yat-export-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let s = toy_scheme();
+    let run = || {
+        env(TOY).run(
+            Request::Export {
+                scheme: Box::new(s.clone()),
+                dir: dir.clone(),
+            },
+            &mut |_| {},
+        )
+    };
+    let first = run();
+    let second = run();
+    let name = yat_core::export::file_name(&s.archive);
+    let text = std::fs::read_to_string(dir.join(&name)).unwrap();
+    assert_eq!(text, yat_core::export::scheme_json(&s.archive) + "\n");
+    assert!(
+        matches!(first, Outcome::Done(ref m) if m.contains(&name)),
+        "{first:?}"
+    );
+    let again = name.replace(".json", " (1).json");
+    assert!(
+        dir.join(&again).is_file(),
+        "第二次加 (1)，不蓋第一份：{second:?}"
+    );
+    // 參數改過還沒重算：不讓匯出。
+    let mut edited = s.clone();
+    edited.source.edited = true;
+    let mut app = App::new(vec![edited]);
+    app.apply(yat_core::action::Action::Export);
+    assert!(app.request.is_none() && app.message.as_ref().unwrap().error);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_state_file_round_trips_and_removing_a_scheme_forgets_it() {
+    let dir = std::env::temp_dir().join(format!("yat-state-{}", std::process::id()));
+    let path = dir.join("sub").join("state.json");
+    let mut extra = toy_scheme();
+    extra.key = "extra".into();
+    extra.origin = Origin::Computed("/x/t.txt".into());
+    let mut app = App::new(vec![toy_scheme(), extra]);
+    app.shown[0] = false;
+    app.opened = vec![PathBuf::from("/x/t.txt"), PathBuf::from("/x/u.json")];
+    yat_core::state::save(&path, &app.state()).unwrap();
+    let back = yat_core::state::load(&path);
+    assert_eq!(back.hidden, ["toy"]);
+    assert_eq!(back.opened.len(), 2);
+    let mut fresh = App::new(vec![toy_scheme(), toy_scheme()]);
+    fresh.restore(&back);
+    assert_eq!(fresh.shown, [false, false], "同標識符的都移出");
+    // 拿掉打開的那一個：不再記得它。
+    app.focus = yat_core::action::Panel::Schemes;
+    app.scheme = 1;
+    app.apply(yat_core::action::Action::Remove);
+    assert_eq!(app.opened, [PathBuf::from("/x/u.json")]);
+    // 壞掉的檔當沒有。
+    std::fs::write(&path, "{").unwrap();
+    assert_eq!(yat_core::state::load(&path), Default::default());
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,7 +1,8 @@
 //! 要等的活：抓碼表、重算、打開檔。界面那一層把 [`Request`] 交給另一條線程跑，
 //! 跑完拿 [`Outcome`] 回來交給 [`crate::app::App::finish`]。離屏畫圖時就地同步跑。
 //!
-//! **不寫任何檔**：抓下來的碼表只留在記憶體裏（[`crate::archive::Source::table`]）。
+//! 抓下來的碼表只留在記憶體裏（[`crate::archive::Source::table`]）。唯一寫檔的是
+//! [`Request::Export`]：使用者按 `e`，寫到他指定的目錄，從不寫 `data/`。
 
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
@@ -25,6 +26,8 @@ pub enum Request {
         path: PathBuf,
         sampling: SamplingOptions,
     },
+    /// 匯出方案 JSON 到 `dir`（網站「匯出方案」的檔名與內容）。
+    Export { scheme: Box<Scheme>, dir: PathBuf },
 }
 
 impl Request {
@@ -33,6 +36,7 @@ impl Request {
         match self {
             Request::Recompute { scheme, .. } => format!("重算 {}", scheme.name),
             Request::Open { path, .. } => format!("打開 {}", path.display()),
+            Request::Export { scheme, .. } => format!("匯出 {}", scheme.name),
         }
     }
 }
@@ -45,11 +49,14 @@ pub enum Outcome {
         scheme: Box<Scheme>,
         note: String,
     },
-    /// 加一個方案並選中它。
+    /// 加一個方案並選中它。`opened` 是使用者打開的檔（記下來，下次啓動重開）。
     Add {
         scheme: Box<Scheme>,
         note: String,
+        opened: Option<PathBuf>,
     },
+    /// 做完了，只說一句。
+    Done(String),
     Failed(String),
 }
 
@@ -94,6 +101,7 @@ impl Env {
                 sampling,
             } => self.recompute(index, *scheme, sampling, progress),
             Request::Open { path, sampling } => self.open(&path, sampling, progress),
+            Request::Export { scheme, dir } => export(&scheme, &dir),
         };
         result.unwrap_or_else(Outcome::Failed)
     }
@@ -117,6 +125,7 @@ impl Env {
         Ok(Outcome::Add {
             scheme: Box::new(scheme),
             note,
+            opened: Some(path.to_path_buf()),
         })
     }
 
@@ -255,8 +264,33 @@ impl Env {
         Ok(Outcome::Add {
             scheme: Box::new(fresh),
             note,
+            opened: None,
         })
     }
+}
+
+/// 寫匯出檔：已有同名的檔就加「 (1)」「 (2)」，同瀏覽器下載，從不蓋掉別的檔。
+fn export(s: &Scheme, dir: &std::path::Path) -> Result<Outcome, String> {
+    let name = crate::export::file_name(&s.archive);
+    let stem = name.trim_end_matches(".json");
+    let mut path = dir.join(&name);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}).json"));
+        n += 1;
+    }
+    let mut text = crate::export::scheme_json(&s.archive);
+    text.push('\n');
+    // create_new：查過不在、寫時又冒出來（別的程序同時寫）也不蓋。
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .map_err(|e| format!("{}：{e}", path.display()))?;
+    f.write_all(text.as_bytes())
+        .map_err(|e| format!("{}：{e}", path.display()))?;
+    Ok(Outcome::Done(format!("匯出了 {}", path.display())))
 }
 
 fn is_url(p: &str) -> bool {

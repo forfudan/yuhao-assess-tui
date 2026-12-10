@@ -94,6 +94,7 @@ pub fn bindings() -> Vec<(Key, Action)> {
         (Char('n'), NextSamples),
         (Char('N'), PrevSamples),
         (Char('y'), Copy),
+        (Char('e'), Export),
         (Char('?'), Help),
         (Char('q'), Quit),
         (Ctrl('c'), Quit),

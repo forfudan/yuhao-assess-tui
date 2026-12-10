@@ -27,12 +27,18 @@ yuhao-assess-tui — 宇浩測評的終端版
   --scheme-template   印一份方案配置模板
   --window=字數       重算連續當量的窗口長度（2–1000，默認 100，與存檔可比）
   --samples=次數      重算連續當量的抽樣次數（1–200000，默認 20000）
+  --format=json|table 不開界面：算碼表、把結果印出來（同網站 CLI：鍵排序；table 是
+                      `路徑<TAB>值` 一行一項）。要正好一張碼表
+  --output=檔         配合 --format，寫進這個檔而不是標準輸出
   --data-dir=目錄     改讀這個目錄的 schemes.json、schemes/*.json 與 assess/*
                       （也可以設環境變量 YAT_DATA_DIR）
   -V, --version       版本
   -h, --help          這一段
 
 環境變量：NO_COLOR 設了就不上色；YAT_DATA_DIR 同 --data-dir。
+
+記得的東西（移出聯賽表的方案、按 o 打開過的檔）在 ~/.config/yuhao-assess-tui/state.json，
+下次啓動重開；--shot 與 --format 不讀也不寫它。按 e 匯出的方案 JSON 寫到當前目錄。
 
 在界面裏按 ? 看全部按鍵。
 ";
@@ -45,6 +51,9 @@ struct Args {
     scheme: Option<PathBuf>,
     sampling: yuhao_metrics_core::continuous::SamplingOptions,
     files: Vec<PathBuf>,
+    /// `--format`：`Some(true)` 是 table，`Some(false)` 是 json。
+    format: Option<bool>,
+    output: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
@@ -56,6 +65,8 @@ fn parse_args() -> Result<Option<Args>, String> {
         scheme: None,
         sampling: Default::default(),
         files: Vec::new(),
+        format: None,
+        output: None,
     };
     for arg in std::env::args().skip(1) {
         if arg == "-V" || arg == "--version" {
@@ -96,6 +107,14 @@ fn parse_args() -> Result<Option<Args>, String> {
                 .ok_or("--samples 要是 1 到 200000 的整數")?;
         } else if let Some(v) = arg.strip_prefix("--scheme=") {
             a.scheme = Some(PathBuf::from(v));
+        } else if let Some(v) = arg.strip_prefix("--format=") {
+            a.format = Some(match v {
+                "json" => false,
+                "table" => true,
+                _ => return Err(format!("--format 只認 json／table，不認 {v}")),
+            });
+        } else if let Some(v) = arg.strip_prefix("--output=") {
+            a.output = Some(PathBuf::from(v));
         } else if let Some(v) = arg.strip_prefix("--data-dir=") {
             a.data_dir = Some(PathBuf::from(v));
         } else if arg.starts_with('-') {
@@ -154,6 +173,12 @@ fn main() -> ExitCode {
         eprintln!("yuhao-assess-tui: --scheme 只對碼表有用，這一次沒有碼表，略過。");
     }
     let env = yat_core::jobs::Env::new(Box::new(fetch.clone()), Box::new(download));
+    if let Some(table) = args.format {
+        return headless(&args, &env, table);
+    }
+    if args.output.is_some() {
+        eprintln!("yuhao-assess-tui: --output 只配合 --format 用，這一次略過。");
+    }
     let mut schemes = Vec::new();
     for f in &args.files {
         let loaded = if yat_core::load::is_code_table(f) {
@@ -200,6 +225,40 @@ fn main() -> ExitCode {
     }
     let mut app = yat_core::app::App::new(schemes);
     app.sampling = args.sampling;
+    if let Ok(dir) = std::env::current_dir() {
+        app.export_dir = dir;
+    }
+    // 上一次記得的：重開打開過的檔、移出聯賽表的照舊移出。離屏畫圖不讀，畫面與機器無關。
+    let state_path = if args.shot.is_none() {
+        yat_core::state::path()
+    } else {
+        None
+    };
+    if let Some(p) = &state_path {
+        let state = yat_core::state::load(p);
+        for f in &state.opened {
+            if args.files.contains(f) {
+                continue;
+            }
+            eprintln!("yuhao-assess-tui: 重開 {}", f.display());
+            let request = yat_core::jobs::Request::Open {
+                path: f.clone(),
+                sampling: args.sampling,
+            };
+            match env.run(request, &mut |_| {}) {
+                yat_core::jobs::Outcome::Failed(e) => {
+                    eprintln!("yuhao-assess-tui: {e}（下次不再重開）")
+                }
+                outcome => app.finish(outcome),
+            }
+        }
+        let keep: Vec<PathBuf> = app.opened.clone();
+        let mut state = state;
+        state.opened = keep;
+        app.restore(&state);
+        app.scheme = 0;
+        app.message = None;
+    }
     yat_tui::theme::set_plain(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()));
 
     if let Some((w, h)) = args.shot {
@@ -224,9 +283,67 @@ fn main() -> ExitCode {
         _ => yat_tui::ambiguous::probe().unwrap_or(false),
     };
     yat_tui::width::set_ambiguous_wide(wide);
-    if let Err(e) = yat_tui::run::run(&mut app, std::sync::Arc::new(env)) {
+    let result = yat_tui::run::run(&mut app, std::sync::Arc::new(env));
+    if let Some(p) = &state_path {
+        if let Err(e) = yat_core::state::save(p, &app.state()) {
+            eprintln!(
+                "yuhao-assess-tui: 記不下這一次的選擇（{}：{e}）",
+                p.display()
+            );
+        }
+    }
+    if let Err(e) = result {
         eprintln!("yuhao-assess-tui: {e}");
         return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
+}
+
+/// `--format`：算一張碼表、印出結果（網站 CLI 的輸出），不開界面。
+fn headless(args: &Args, env: &yat_core::jobs::Env, table: bool) -> ExitCode {
+    let tables: Vec<&PathBuf> = args
+        .files
+        .iter()
+        .filter(|f| yat_core::load::is_code_table(f))
+        .collect();
+    let [path] = tables.as_slice() else {
+        eprintln!(
+            "yuhao-assess-tui: --format 要正好一張碼表（.txt .tsv .csv .yaml），這一次是 {} 張",
+            tables.len()
+        );
+        return ExitCode::from(2);
+    };
+    let inputs = match env.inputs() {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("yuhao-assess-tui: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let started = std::time::Instant::now();
+    let scheme = match yat_core::load::computed(
+        path,
+        args.scheme.as_deref(),
+        &inputs,
+        Some(args.sampling),
+        &mut |step| eprintln!("[{:>5.1}s] {step}", started.elapsed().as_secs_f64()),
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("yuhao-assess-tui: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let text = yat_core::export::format_output(&scheme.archive.raw, table) + "\n";
+    match &args.output {
+        Some(out) => {
+            if let Err(e) = std::fs::write(out, text) {
+                eprintln!("yuhao-assess-tui: {}：{e}", out.display());
+                return ExitCode::FAILURE;
+            }
+            eprintln!("yuhao-assess-tui: 結果寫進了 {}", out.display());
+        }
+        None => print!("{text}"),
     }
     ExitCode::SUCCESS
 }

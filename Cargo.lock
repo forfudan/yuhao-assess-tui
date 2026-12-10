@@ -1181,6 +1181,7 @@ dependencies = [
 name = "yuhao-assess-tui"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "ureq",
  "yat-core",
  "yat-data",

@@ -173,6 +173,10 @@ pub struct App {
     pub raw_table: bool,
     /// 上一幀畫的游標格：游標動了纔把它捲進窗口，不然 h/l 捲表會被拉回來。
     pub cursor_drawn: Option<(usize, usize)>,
+    /// 這幾次用 `o` 打開的檔：記進狀態檔，下次啓動重開；`x` 拿掉的就忘了。
+    pub opened: Vec<std::path::PathBuf>,
+    /// 匯出檔寫到哪個目錄（啓動時的當前目錄）。
+    pub export_dir: std::path::PathBuf,
 }
 
 impl App {
@@ -216,6 +220,8 @@ impl App {
             bin: None,
             raw_table: false,
             cursor_drawn: None,
+            opened: Vec::new(),
+            export_dir: std::path::PathBuf::from("."),
         }
     }
 
@@ -368,6 +374,7 @@ impl App {
                 }
             }
             Action::Remove => self.remove_scheme(),
+            Action::Export => self.export(),
             Action::ToggleAll => {
                 if self.focus == Panel::Schemes {
                     let all = self.shown.iter().all(|&v| v);
@@ -613,6 +620,49 @@ impl App {
         Some(d)
     }
 
+    /// `e`：匯出選中的方案（網站「匯出方案」）。
+    fn export(&mut self) {
+        if self.busy.is_some() {
+            self.say("還有一件在跑，等它跑完", true);
+            return;
+        }
+        let Some(s) = self.selected() else { return };
+        if s.source.edited {
+            self.say("參數改過還沒重算：先按 c，匯出的數纔對得上參數", true);
+            return;
+        }
+        let request = crate::jobs::Request::Export {
+            scheme: Box::new(s.clone()),
+            dir: self.export_dir.clone(),
+        };
+        self.busy = Some(request.label());
+        self.request = Some(request);
+    }
+
+    /// 下次啓動要記得的：移出聯賽表的方案（按標識符）、打開過的檔。
+    pub fn state(&self) -> crate::state::State {
+        crate::state::State {
+            hidden: self
+                .schemes
+                .iter()
+                .zip(&self.shown)
+                .filter(|(_, shown)| !**shown)
+                .map(|(s, _)| s.key.clone())
+                .collect(),
+            opened: self.opened.clone(),
+        }
+    }
+
+    /// 套上記得的：標識符在 `hidden` 裏的方案移出聯賽表。
+    pub fn restore(&mut self, state: &crate::state::State) {
+        for (s, shown) in self.schemes.iter().zip(self.shown.iter_mut()) {
+            if state.hidden.contains(&s.key) {
+                *shown = false;
+            }
+        }
+        self.opened = state.opened.clone();
+    }
+
     /// 從清單裏拿掉選中的方案（只限這一次加進來的：本地、重算；內置的不拿）。
     fn remove_scheme(&mut self) {
         if self.focus != Panel::Schemes {
@@ -629,6 +679,10 @@ impl App {
         }
         let i = self.scheme;
         let name = crate::league::marked_name(s);
+        if let Some(p) = s.origin.path() {
+            let p = std::path::PathBuf::from(p);
+            self.opened.retain(|o| *o != p);
+        }
         self.schemes.remove(i);
         self.shown.remove(i);
         self.reference = match self.reference {
@@ -903,7 +957,16 @@ impl App {
                 }
                 self.say(note, false);
             }
-            Outcome::Add { scheme, note } => {
+            Outcome::Add {
+                scheme,
+                note,
+                opened,
+            } => {
+                if let Some(p) = opened {
+                    if !self.opened.contains(&p) {
+                        self.opened.push(p);
+                    }
+                }
                 // 同一張新碼表又算了一次：換掉上次那一行，不疊一行一樣的。
                 let same = self.schemes.iter().position(|x| {
                     x.key == scheme.key && matches!(x.origin, crate::archive::Origin::Computed(_))
@@ -922,6 +985,7 @@ impl App {
                 self.select_scheme(at);
                 self.say(note, false);
             }
+            Outcome::Done(note) => self.say(note, false),
             Outcome::Failed(e) => self.say(e, true),
         }
     }
