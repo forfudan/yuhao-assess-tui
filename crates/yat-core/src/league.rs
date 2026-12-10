@@ -92,8 +92,10 @@ pub const SHORT_CODE_NS: [u32; 6] = [0, 25, 50, 100, 200, 500];
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cell {
     pub text: String,
-    /// 排序用的值；`None` 是「-」或「缺字」，排序時一律墊底。
+    /// 這一格的數；`None` 是「-」或「缺字」（畫成暗色）。
     pub value: Option<f64>,
+    /// 網站排序時拿來比的數。通常就是 `value`；網站把「有那個字集、缺那一欄」當 0 來比。
+    pub key: Option<f64>,
 }
 
 impl Cell {
@@ -101,18 +103,28 @@ impl Cell {
         Cell {
             text: "-".into(),
             value: None,
+            key: None,
+        }
+    }
+    /// 畫成「-」，排序時當 0（網站的 `?? 0`）。
+    fn missing_as_zero() -> Cell {
+        Cell {
+            key: Some(0.0),
+            ..Cell::missing()
         }
     }
     fn lacking() -> Cell {
         Cell {
             text: "缺字".into(),
             value: None,
+            key: None,
         }
     }
     fn of(text: String, value: f64) -> Cell {
         Cell {
             text,
             value: Some(value),
+            key: Some(value),
         }
     }
 }
@@ -201,7 +213,7 @@ fn static_cell(s: &Scheme, key: &str, code: Code, selections: bool) -> Cell {
     } else {
         match n {
             Some(v) => Cell::of(js_number(v), v),
-            None => Cell::missing(),
+            None => Cell::missing_as_zero(),
         }
     }
 }
@@ -233,7 +245,7 @@ fn candidates_cell(s: &Scheme, key: &str) -> Cell {
     }
     match num(data.get("最大候選個數")) {
         Some(v) => Cell::of(js_number(v), v),
-        None => Cell::missing(),
+        None => Cell::missing_as_zero(),
     }
 }
 
@@ -336,31 +348,37 @@ pub fn table(schemes: &[Scheme], kind: Kind, freq: &str, code: Code) -> Table {
     Table { columns, rows }
 }
 
-/// 按第 `column` 列排序（數據列從 0 數，不含方案名）。
+/// 按第 `column` 列排序（數據列從 0 數，不含方案名），與網站逐行相同。
 ///
-/// 出簡不出全／選重編碼化的方案永遠在最後，「-」與「缺字」永遠在有數的後面——
-/// **升序降序都一樣**。網站那邊降序時是把整個比較反過來，於是這兩類會跑到最上面；
-/// 這裏不照抄那一點。同值保持原序（穩定排序）。
+/// 升序：出簡不出全／選重編碼化的方案在最後，每一段裏「-」與「缺字」在有數的後面，
+/// 同值與缺數的都保持原序。降序是網站（antd）把整個比較反過來：特殊方案與缺數的跑到
+/// 最上面，同值仍保持原序，而缺數的幾行彼此倒過來——網站的比較函數對兩個都缺數的行
+/// 恆說「前一個大」，V8 的插入排序於是把它們倒序排。
 pub fn sort(table: &mut Table, column: usize, descending: bool) {
-    table.rows.sort_by(|a, b| {
-        a.special.cmp(&b.special).then_with(|| {
-            let va = a.cells.get(column).and_then(|c| c.value);
-            let vb = b.cells.get(column).and_then(|c| c.value);
-            match (va, vb) {
-                (Some(x), Some(y)) => {
-                    let o = x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal);
-                    if descending {
-                        o.reverse()
-                    } else {
-                        o
-                    }
-                }
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => std::cmp::Ordering::Equal,
-            }
-        })
+    use std::cmp::Ordering;
+    let key = |r: &Row| r.cells.get(column).and_then(|c| c.key);
+    let mut rows: Vec<(usize, Row)> = std::mem::take(&mut table.rows)
+        .into_iter()
+        .enumerate()
+        .collect();
+    rows.sort_by(|(i, a), (j, b)| {
+        let ascending = a
+            .special
+            .cmp(&b.special)
+            .then_with(|| match (key(a), key(b)) {
+                (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(Ordering::Equal),
+                (Some(_), None) => Ordering::Less,
+                (None, Some(_)) => Ordering::Greater,
+                (None, None) => Ordering::Equal,
+            });
+        match (descending, ascending) {
+            (false, o) => o.then(i.cmp(j)),
+            (true, Ordering::Equal) if key(a).is_none() && key(b).is_none() => j.cmp(i),
+            (true, Ordering::Equal) => i.cmp(j),
+            (true, o) => o.reverse(),
+        }
     });
+    table.rows = rows.into_iter().map(|(_, r)| r).collect();
 }
 
 /// 給 `Value` 用的小工具，免得每個呼叫點都寫一遍。
