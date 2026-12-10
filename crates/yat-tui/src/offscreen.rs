@@ -5,12 +5,19 @@ use ratatui::backend::TestBackend;
 use ratatui::Terminal;
 use yat_core::app::App;
 
-use crate::keys::{action_for, Key};
+use crate::keys::Key;
 use crate::width::drawn_width;
 
 /// 按 `keys` 一個個鍵按下去（每兩鍵之間都畫一幀，與真的事件迴圈同序），
-/// 最後畫一幀成字串。
-pub fn shot(app: &mut App, keys: &[Key], width: u16, height: u16) -> String {
+/// 最後畫一幀成字串。按鍵交出的活（重算、打開檔）有 `env` 就當場同步跑完，
+/// 沒有就丟掉。
+pub fn shot(
+    app: &mut App,
+    keys: &[Key],
+    width: u16,
+    height: u16,
+    env: Option<&yat_core::jobs::Env>,
+) -> String {
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("緩衝上的終端");
     for &k in keys {
         terminal
@@ -18,9 +25,17 @@ pub fn shot(app: &mut App, keys: &[Key], width: u16, height: u16) -> String {
                 crate::draw::draw(f.buffer_mut(), app);
             })
             .expect("畫一幀");
-        if let Some(a) = action_for(k) {
-            app.apply(a);
+        crate::keys::dispatch(app, k);
+        if let Some(request) = app.request.take() {
+            match env {
+                Some(env) => {
+                    let outcome = env.run(request, &mut |_| {});
+                    app.finish(outcome);
+                }
+                None => app.busy = None,
+            }
         }
+        app.clipboard = None;
     }
     // 最後一幀讀**畫出來的那一份緩衝**，不讀測試後端：後端只收到差量，又不知道
     // 歧義寬的字蓋住了旁邊標 `skip` 的那一格，上一幀的字會從那一格漏出來——

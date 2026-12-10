@@ -108,63 +108,11 @@ fn table_hash(raw: &yuhao_metrics_core::table_text::RawTable) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// 現算的結果：一份存檔（配置原樣保留，加上 `測評結果`），連同存檔裏放不下的詳情。
-pub struct Assessed {
-    pub archive: Value,
-    pub details: Details,
-}
-
-/// 一個要選重的字（網站動態選重頁「重碼詳情」的一行）。
-#[derive(Debug, Clone, PartialEq)]
-pub struct Selection {
-    pub character: String,
-    pub code: String,
-    pub frequency: f64,
-    /// 這個編碼上的全部字，字頻降序。
-    pub candidates: Vec<String>,
-}
-
-/// 每份字頻、全碼與出簡各留這麼多條要選重的字（字頻最高的那些）。
-pub const SELECTIONS_KEPT: usize = 200;
-
-#[derive(Debug, Clone, Default)]
-pub struct Details {
-    /// `[字頻][0 全碼，1 出簡]`，字頻同 [`FREQUENCY_NAMES`] 的次序。
-    pub selections: Vec<[Vec<Selection>; 2]>,
-    /// 「到CJK擴J」那一行最大候選的每個編碼，與它上面的字（碼表次序）。
-    pub crowded: Vec<(String, Vec<String>)>,
-    /// `[字頻][0 全碼，1 全部簡碼]` 的當量分佈：1.0 到 2.1，每 0.1 一檔
-    /// （網站速度當量頁點當量數值看到的那一張）。
-    pub equivalence: Vec<[Vec<yuhao_metrics_core::equivalence::EquivBucket>; 2]>,
-    /// `[字頻]` 的當量例字：按加權當量差的絕對值降序，留前 [`SELECTIONS_KEPT`] 個。
-    pub examples: Vec<Vec<Example>>,
-    /// 解析出的字數與碼長分佈（網站「碼表解析」頁那幾個數）：`[0 全碼，1 簡碼]` 各一張
-    /// （碼長, 字數），碼長從小到大。
-    pub parsed_chars: usize,
-    pub code_lengths: [Vec<(usize, usize)>; 2],
-}
-
-/// 一個當量例字（網站速度當量頁點字頻來源看到的那一行）。
-#[derive(Debug, Clone, PartialEq)]
-pub struct Example {
-    pub character: String,
-    pub full: String,
-    pub short: String,
-    pub full_equivalent: f64,
-    pub short_equivalent: f64,
-    pub frequency: f64,
-    /// （簡碼當量 − 全碼當量）× 字頻。
-    pub weighted_difference: f64,
-}
-
-/// `sampling`：連續當量的窗口長度、抽樣次數與種子（網站缺省 100 字、20 000 次、20260801）。
-pub fn assess(
+/// 按配置解析碼表；配置沒寫分隔符時製表符解析不出字就換空格。
+fn parse_raw(
     table: &[u8],
     config: &Value,
-    inputs: &Inputs,
-    sampling: SamplingOptions,
-    progress: &mut dyn FnMut(&str),
-) -> Result<Assessed, String> {
+) -> Result<(Params, yuhao_metrics_core::table_text::RawTable), String> {
     let mut params = Params::from_config(config)?;
     let text = decode_table_bytes(table);
     let parse = |separator| {
@@ -184,6 +132,108 @@ pub fn assess(
         r => r,
     }
     .map_err(|e| format!("碼表解析不出字：{e}（分隔符或第一列類型可能不對）"))?;
+    Ok((params, raw))
+}
+
+/// 只解析、算哈希（與存檔的 `碼表元數據.哈希值` 比，看是不是同一張碼表）。
+pub fn table_hash_of(table: &[u8], config: &Value) -> Result<String, String> {
+    parse_raw(table, config).map(|(_, raw)| table_hash(&raw))
+}
+
+/// 現算的結果：一份存檔（配置原樣保留，加上 `測評結果`），連同存檔裏放不下的詳情。
+pub struct Assessed {
+    pub archive: Value,
+    pub details: Details,
+}
+
+/// 一個要選重的字（網站動態選重頁「重碼詳情」的一行）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Selection {
+    pub character: String,
+    pub code: String,
+    pub frequency: f64,
+    /// 這個編碼上的全部字與各自的字頻，按候選次序（頻率降序或碼表原序）。
+    pub candidates: Vec<(String, f64)>,
+}
+
+/// 碼表裏一個字的五樣編碼（網站「碼表解析」頁的預覽表）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub character: String,
+    pub full: String,
+    pub short: String,
+    pub full_with_selection: String,
+    pub short_with_selection: String,
+}
+
+/// 簡碼效率排名裏的一個字：簡碼、全碼（都帶選重）與加權節約碼長。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShortRank {
+    pub character: String,
+    pub short: String,
+    pub full: String,
+    /// 字頻 ×（全碼長 − 簡碼長）；網站顯示成負數。
+    pub saved: f64,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Details {
+    /// `[字頻][0 全碼，1 出簡][0 頻率降序，1 原始碼表]`，字頻同 [`FREQUENCY_NAMES`] 的次序。
+    /// 每一張都是全部要選重的字，字頻降序（網站動態選重頁點數值的那一張）。
+    pub selections: Vec<[[Vec<Selection>; 2]; 2]>,
+    /// 全碼表上每個編碼（取首碼）與它上面的字，碼表次序（網站候選個數頁點編碼看到的）。
+    pub by_code: HashMap<String, Vec<String>>,
+    /// `[字頻][全碼，一級簡碼，二級簡碼，全部簡碼]` 的當量分佈：1.0 到 2.1，每 0.1 一檔，
+    /// 當量降序（網站速度當量頁點數值看到的那一張）。
+    pub equivalence: Vec<[Vec<yuhao_metrics_core::equivalence::EquivBucket>; 4]>,
+    /// `[字頻]` 的當量例字：按加權當量差的絕對值降序，全部。
+    pub examples: Vec<Vec<Example>>,
+    /// `[字頻]` 簡碼效率排名的字，與存檔裏的 `完整字符字符串` 同序。
+    pub short_ranks: Vec<Vec<ShortRank>>,
+    /// 碼表裏的每個字，全碼表次序。
+    pub entries: Vec<Entry>,
+    /// 碼表裏有沒有詞（多於一個字的條目）。
+    pub has_words: bool,
+    /// `[全碼，簡碼]` 加選重鍵表裏每一個編碼的平均長度（網站鍵位熱力模擬標點用）。
+    pub average_code_length: [f64; 2],
+    /// 選重鍵同時又是編碼用鍵的那幾個（網站首頁的「選重鍵衝突」）。
+    pub selection_key_conflicts: Vec<String>,
+    /// 解析出的字數與碼長分佈（網站「碼表解析」頁那幾個數）：`[0 全碼，1 簡碼]` 各一張
+    /// （碼長, 字數），碼長從小到大。
+    pub parsed_chars: usize,
+    pub code_lengths: [Vec<(usize, usize)>; 2],
+}
+
+impl Details {
+    /// 「到CJK擴J」一行（或任一行）的編碼列表上的字：網站點編碼看到的那一份。
+    pub fn chars_on(&self, code: &str) -> &[String] {
+        self.by_code.get(code).map(Vec::as_slice).unwrap_or(&[])
+    }
+}
+
+/// 一個當量例字（網站速度當量頁點字頻來源看到的那一行）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Example {
+    pub character: String,
+    pub full: String,
+    pub short: String,
+    pub full_equivalent: f64,
+    pub short_equivalent: f64,
+    pub frequency: f64,
+    /// （簡碼當量 − 全碼當量）× 字頻。
+    pub weighted_difference: f64,
+}
+
+/// `sampling`：連續當量的窗口長度、抽樣次數與種子（網站缺省 100 字、20 000 次、20260801）；
+/// `None` 不算連續當量（存檔裏已經有了的時候）。
+pub fn assess(
+    table: &[u8],
+    config: &Value,
+    inputs: &Inputs,
+    sampling: Option<SamplingOptions>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Assessed, String> {
+    let (params, raw) = parse_raw(table, config)?;
     let t = derive_tables(
         &raw,
         &DeriveOptions {
@@ -296,6 +346,7 @@ pub fn assess(
 
     progress("簡碼效率分析");
     let mut efficiency = Map::new();
+    let mut ranked = Vec::new();
     for (name, f) in FREQUENCY_NAMES.iter().zip(&inputs.ordered) {
         let r = short_code_efficiency_by_rank(
             f,
@@ -313,6 +364,7 @@ pub fn assess(
             format!("{name}下之簡碼效率"),
             json!({ "完整字符字符串": r.ranked_characters, "N值結果": points }),
         );
+        ranked.push(r.ranked_characters);
     }
     efficiency.insert("計算時間".into(), json!(crate::time::now_millis()));
     results.insert("簡碼效率分析".into(), Value::Object(efficiency));
@@ -330,11 +382,13 @@ pub fn assess(
         }),
     );
 
-    progress("連續文本當量");
-    results.insert(
-        "連續文本當量".into(),
-        continuous(&t, &params, inputs, sampling, &now)?,
-    );
+    if let Some(sampling) = sampling {
+        progress("連續文本當量");
+        results.insert(
+            "連續文本當量".into(),
+            continuous(&t, &params, inputs, sampling, &now)?,
+        );
+    }
 
     // 碼表元數據換成這一張碼表的（配置若是從舊存檔來的，哈希與時間都是那一張的）。
     let mut archive = config.clone();
@@ -362,7 +416,8 @@ pub fn assess(
     }
     archive["元數據"]["更新時間"] = json!(now);
     archive["測評結果"] = Value::Object(results);
-    let details = details(&t, &params, inputs);
+    progress("詳情");
+    let details = details(&t, &params, inputs, &ranked);
     Ok(Assessed { archive, details })
 }
 
@@ -370,27 +425,46 @@ fn details(
     t: &yuhao_metrics_core::table_text::DerivedTables,
     params: &Params,
     inputs: &Inputs,
+    ranked: &[String],
 ) -> Details {
     use yuhao_metrics_core::duplicate::non_first_duplicates;
-    let pick = |table: &CodeTable, f| -> Vec<Selection> {
-        non_first_duplicates(table, f, CandidateOrder::ByFrequency)
+    let pick = |table: &CodeTable, f: &yuhao_metrics_core::Frequency, order| -> Vec<Selection> {
+        let freq = |c: &str| f.get(c).copied().filter(|x| x.is_finite()).unwrap_or(0.0);
+        non_first_duplicates(table, f, order)
             .into_iter()
-            .take(SELECTIONS_KEPT)
             .map(|d| Selection {
+                candidates: d
+                    .candidates
+                    .into_iter()
+                    .map(|c| {
+                        let x = freq(&c);
+                        (c, x)
+                    })
+                    .collect(),
                 character: d.character,
                 code: d.code,
                 frequency: d.frequency,
-                candidates: d.candidates,
             })
             .collect()
     };
     let selections = inputs
         .frequencies
         .iter()
-        .map(|f| [pick(&t.full, f), pick(&t.short, f)])
+        .map(|f| {
+            let both = |table: &CodeTable| {
+                [
+                    pick(table, f, CandidateOrder::ByFrequency),
+                    pick(table, f, CandidateOrder::AsListed),
+                ]
+            };
+            [both(&t.full), both(&t.short)]
+        })
         .collect();
     let selection_keys = &params.selection_keys;
     let normalization = CodeNormalization::with_selection_keys(selection_keys.clone());
+    // 一級、二級簡碼表：同速度當量那一步（確認鍵是空的）。
+    let first = short_table_up_to(&t.short_with_selection, &t.full_with_selection, 2, &[]);
+    let second = short_table_up_to(&t.short_with_selection, &t.full_with_selection, 3, &[]);
     let equivalence = inputs
         .frequencies
         .iter()
@@ -405,7 +479,12 @@ fn details(
                     0.1,
                 )
             };
-            [dist(&t.full_with_selection), dist(&t.short_with_selection)]
+            [
+                dist(&t.full_with_selection),
+                dist(&first),
+                dist(&second),
+                dist(&t.short_with_selection),
+            ]
         })
         .collect();
     let examples = inputs
@@ -413,30 +492,15 @@ fn details(
         .iter()
         .map(|f| examples(t, f, selection_keys, &inputs.equiv))
         .collect();
-    let all = CumulativeCharset::ALL[CumulativeCharset::ALL.len() - 1];
-    // 最大候選只有 1（沒有重碼）時每個編碼都並列，列出來沒有意思，也會是幾萬行。
-    let max = maximum_candidates(&t.full, |c| all.contains(c, Some(&inputs.charsets)));
-    let crowded = if max.max_candidates <= 1 {
-        Vec::new()
-    } else {
-        // 一趟按首碼分組（網站點編碼時列的是全碼表上這個編碼的全部字）。
-        let mut by_code: HashMap<&str, Vec<String>> = HashMap::new();
-        for e in t.full.iter() {
-            if let Some(code) = e.codes.first() {
-                by_code
-                    .entry(code.as_str())
-                    .or_default()
-                    .push(e.character.clone());
-            }
+    let mut by_code: HashMap<String, Vec<String>> = HashMap::new();
+    for e in t.full.iter() {
+        if let Some(code) = e.codes.first() {
+            by_code
+                .entry(code.clone())
+                .or_default()
+                .push(e.character.clone());
         }
-        max.codes
-            .into_iter()
-            .map(|code| {
-                let chars = by_code.get(code.as_str()).cloned().unwrap_or_default();
-                (code, chars)
-            })
-            .collect()
-    };
+    }
     let lengths = |table: &CodeTable| {
         let mut count: std::collections::BTreeMap<usize, usize> = Default::default();
         for e in table.iter() {
@@ -446,11 +510,126 @@ fn details(
         }
         count.into_iter().collect::<Vec<_>>()
     };
+    // 網站取簡碼加選重鍵表裏最短的、全碼加選重鍵表裏最長的（等長取先出現的）。
+    let shortest = |table: &CodeTable, c: &str| -> String {
+        table
+            .get(c)
+            .and_then(|e| {
+                e.codes
+                    .iter()
+                    .reduce(|a, b| if a.len() <= b.len() { a } else { b })
+            })
+            .cloned()
+            .unwrap_or_default()
+    };
+    let longest = |table: &CodeTable, c: &str| -> String {
+        table
+            .get(c)
+            .and_then(|e| {
+                e.codes
+                    .iter()
+                    .reduce(|a, b| if a.len() >= b.len() { a } else { b })
+            })
+            .cloned()
+            .unwrap_or_default()
+    };
+    let short_ranks = ranked
+        .iter()
+        .zip(&inputs.frequencies)
+        .map(|(chars, f)| {
+            chars
+                .chars()
+                .map(|ch| {
+                    let c = ch.to_string();
+                    let short = shortest(&t.short_with_selection, &c);
+                    let full = longest(&t.full_with_selection, &c);
+                    let freq = f.get(&c).copied().filter(|x| x.is_finite()).unwrap_or(0.0);
+                    // 網站用 JS 的 `.length`（UTF-16 碼元）；編碼都是 ASCII，同字數。
+                    let saved = match short.is_empty() || full.is_empty() {
+                        true => 0.0,
+                        false => {
+                            freq * (full.encode_utf16().count() as f64
+                                - short.encode_utf16().count() as f64)
+                        }
+                    };
+                    ShortRank {
+                        character: c,
+                        short,
+                        full,
+                        saved,
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    let first_code = |table: &CodeTable, c: &str| -> String {
+        table
+            .get(c)
+            .and_then(|e| e.codes.first().cloned())
+            .unwrap_or_default()
+    };
+    let entries: Vec<Entry> = t
+        .full
+        .iter()
+        .map(|e| Entry {
+            character: e.character.clone(),
+            full: e.codes.first().cloned().unwrap_or_default(),
+            short: first_code(&t.short, &e.character),
+            full_with_selection: first_code(&t.full_with_selection, &e.character),
+            short_with_selection: first_code(&t.short_with_selection, &e.character),
+        })
+        .collect();
+    let has_words = entries.iter().any(|e| e.character.chars().count() > 1);
+    let average = |table: &CodeTable| {
+        let (mut sum, mut n) = (0usize, 0usize);
+        for e in table.iter() {
+            for code in e.codes.iter().filter(|c| !c.is_empty()) {
+                sum += code.encode_utf16().count();
+                n += 1;
+            }
+        }
+        if n > 0 {
+            sum as f64 / n as f64
+        } else {
+            crate::views::FALLBACK_CODE_LENGTH
+        }
+    };
+    // 編碼用鍵：去掉末尾的選重數字與補位的 `_`（網站 `選重鍵衝突列表`）。
+    let mut used: HashSet<char> = HashSet::new();
+    for e in t.full_with_selection.iter() {
+        if let Some(code) = e.codes.first() {
+            used.extend(
+                code.trim_end_matches(|c: char| c.is_ascii_digit())
+                    .chars()
+                    .filter(|&c| c != '_'),
+            );
+        }
+    }
+    let mut selection_key_conflicts: Vec<String> = Vec::new();
+    // JS 物件的整數鍵按數值序：二重、三重……
+    let mut ordered: Vec<(&String, &String)> = selection_keys.iter().collect();
+    ordered.sort_by_key(|(k, _)| (k.parse::<u64>().unwrap_or(u64::MAX), (*k).clone()));
+    for (_, k) in ordered {
+        let mut cs = k.chars();
+        if let (Some(c), None) = (cs.next(), cs.next()) {
+            if used.contains(&c) && !selection_key_conflicts.contains(k) {
+                selection_key_conflicts.push(k.clone());
+            }
+        }
+    }
     Details {
         selections,
-        crowded,
+        by_code,
         equivalence,
         examples,
+        short_ranks,
+        entries,
+        has_words,
+        average_code_length: [
+            average(&t.full_with_selection),
+            average(&t.short_with_selection),
+        ],
+        selection_key_conflicts,
         parsed_chars: t.full.len(),
         code_lengths: [lengths(&t.full), lengths(&t.short)],
     }
@@ -511,7 +690,6 @@ fn examples(
             .abs()
             .total_cmp(&a.weighted_difference.abs())
     });
-    out.truncate(SELECTIONS_KEPT);
     out
 }
 

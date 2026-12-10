@@ -16,14 +16,17 @@ yuhao-assess-tui — 宇浩測評的終端版
   碼表.txt（.tsv .csv .yaml）：現算六項測評與連續當量，標成「重算」；
     方案配置用 --scheme 給，或放在碼表旁邊同名的 .jsonc／.json。不寫回任何檔。
 
+  在界面裏按 c 重算選中的方案：內置方案按「碼表下載鏈接」抓碼表（要聯網，只留在
+  記憶體裏），本地碼表重讀碼表與配置；按 o 打開別的方案存檔或碼表。
+
 選項：
   --shot=寬x高        不開終端，畫一幀印到標準輸出（如 --shot=120x40）
   --keys=按鍵         配合 --shot，先按這些鍵（\\{tab} \\{enter} \\{esc} \\{c-d} …）
   --ambiguous=MODE    歧義寬度的字：auto（問終端，默認）／wide／narrow
   --scheme=配置       碼表的方案配置（JSONC：與存檔同形，少「測評結果」）
   --scheme-template   印一份方案配置模板
-  --window=字數       現算連續當量的窗口長度（2–1000，默認 100，與存檔可比）
-  --samples=次數      現算連續當量的抽樣次數（1–200000，默認 20000）
+  --window=字數       重算連續當量的窗口長度（2–1000，默認 100，與存檔可比）
+  --samples=次數      重算連續當量的抽樣次數（1–200000，默認 20000）
   --data-dir=目錄     改讀這個目錄的 schemes.json、schemes/*.json 與 assess/*
                       （也可以設環境變量 YAT_DATA_DIR）
   -V, --version       版本
@@ -104,6 +107,29 @@ fn parse_args() -> Result<Option<Args>, String> {
     Ok(Some(a))
 }
 
+/// 抓一個網址（碼表）。只認 http(s)，一分鐘逾時，最多 64 MB。
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("只認 http(s) 網址".into());
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(60))
+        .user_agent(concat!("yuhao-assess-tui/", env!("CARGO_PKG_VERSION")))
+        .build();
+    let response = agent.get(url).call().map_err(|e| match e {
+        ureq::Error::Status(code, _) => format!("伺服器回 {code}"),
+        ureq::Error::Transport(t) => t.to_string(),
+    })?;
+    let mut bytes = Vec::new();
+    response
+        .into_reader()
+        .take(64 << 20)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(Some(a)) => a,
@@ -113,46 +139,41 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let fetch = |name: &str| match &args.data_dir {
+    let data_dir = args.data_dir.clone();
+    let fetch = move |name: &str| match &data_dir {
         Some(dir) => std::fs::read(dir.join(name)).ok(),
         None => yat_data::file(name),
     };
     let any_table = args.files.iter().any(|f| yat_core::load::is_code_table(f));
-    if !any_table && (args.scheme.is_some() || args.sampling != Default::default()) {
-        eprintln!(
-            "yuhao-assess-tui: --scheme／--window／--samples 只對碼表有用，這一次沒有碼表，略過。"
-        );
+    if !any_table && args.scheme.is_some() {
+        eprintln!("yuhao-assess-tui: --scheme 只對碼表有用，這一次沒有碼表，略過。");
     }
+    let mut env = yat_core::jobs::Env::new(Box::new(fetch.clone()), Box::new(download));
     let mut schemes = Vec::new();
-    let mut inputs = None;
     for f in &args.files {
         let loaded = if yat_core::load::is_code_table(f) {
             // 重算的輸入只在真有碼表時纔解。
-            if inputs.is_none() {
-                match yat_core::inputs::load(fetch) {
-                    Ok(i) => inputs = Some(i),
-                    Err(e) => {
-                        eprintln!("yuhao-assess-tui: {e}");
-                        return ExitCode::FAILURE;
-                    }
+            let inputs = match env.inputs() {
+                Ok(i) => i,
+                Err(e) => {
+                    eprintln!("yuhao-assess-tui: {e}");
+                    return ExitCode::FAILURE;
                 }
-            }
+            };
             let started = std::time::Instant::now();
-            yat_core::load::config_for(f, args.scheme.as_deref()).and_then(|config| {
-                yat_core::load::computed(
-                    f,
-                    &config,
-                    inputs.as_ref().unwrap(),
-                    args.sampling,
-                    &mut |step| {
-                        eprintln!(
-                            "[{:>5.1}s] {}：{step}",
-                            started.elapsed().as_secs_f64(),
-                            f.display()
-                        );
-                    },
-                )
-            })
+            yat_core::load::computed(
+                f,
+                args.scheme.as_deref(),
+                &inputs,
+                Some(args.sampling),
+                &mut |step| {
+                    eprintln!(
+                        "[{:>5.1}s] {}：{step}",
+                        started.elapsed().as_secs_f64(),
+                        f.display()
+                    );
+                },
+            )
         } else {
             yat_core::load::local(f)
         };
@@ -164,6 +185,9 @@ fn main() -> ExitCode {
             }
         }
     }
+    if let Ok(i) = env.inputs() {
+        env = env.with_inputs(i);
+    }
     let builtin = yat_core::load::builtin(fetch);
     match builtin {
         Ok(b) => schemes.extend(b),
@@ -173,6 +197,7 @@ fn main() -> ExitCode {
         }
     }
     let mut app = yat_core::app::App::new(schemes);
+    app.sampling = args.sampling;
     yat_tui::theme::set_plain(std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty()));
 
     if let Some((w, h)) = args.shot {
@@ -184,7 +209,10 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
         };
-        print!("{}", yat_tui::offscreen::shot(&mut app, &keys, w, h));
+        print!(
+            "{}",
+            yat_tui::offscreen::shot(&mut app, &keys, w, h, Some(&env))
+        );
         return ExitCode::SUCCESS;
     }
 
@@ -194,7 +222,7 @@ fn main() -> ExitCode {
         _ => yat_tui::ambiguous::probe().unwrap_or(false),
     };
     yat_tui::width::set_ambiguous_wide(wide);
-    if let Err(e) = yat_tui::run::run(&mut app) {
+    if let Err(e) = yat_tui::run::run(&mut app, std::sync::Arc::new(env)) {
         eprintln!("yuhao-assess-tui: {e}");
         return ExitCode::FAILURE;
     }

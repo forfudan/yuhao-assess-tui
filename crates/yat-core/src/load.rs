@@ -26,6 +26,7 @@ pub fn builtin(fetch: impl Fn(&str) -> Option<Vec<u8>>) -> Result<Vec<Scheme>, S
                 origin: Origin::Builtin,
                 archive,
                 details: None,
+                source: Default::default(),
             })
         })
         .collect()
@@ -51,6 +52,7 @@ pub fn local(path: &std::path::Path) -> Result<Scheme, String> {
         origin: Origin::Local(path.display().to_string()),
         archive,
         details: None,
+        source: Default::default(),
     })
 }
 
@@ -88,39 +90,63 @@ pub fn config_for(
     Ok(v)
 }
 
-/// 現算一個碼表，成為「重算」來源的方案。
+/// 現算一個本地碼表，成為「重算」來源的方案。`given` 是 `--scheme` 給的配置；
+/// 沒給就找碼表旁邊同名的 `.jsonc`／`.json`。`sampling` 是 `None` 就不算連續當量。
 pub fn computed(
     table: &std::path::Path,
-    config: &serde_json::Value,
+    given: Option<&std::path::Path>,
     inputs: &crate::inputs::Inputs,
-    sampling: yuhao_metrics_core::continuous::SamplingOptions,
+    sampling: Option<yuhao_metrics_core::continuous::SamplingOptions>,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Scheme, String> {
+    let config = config_for(table, given)?;
     let bytes = std::fs::read(table).map_err(|e| format!("{}：{e}", table.display()))?;
-    let done = crate::compute::assess(&bytes, config, inputs, sampling, progress)
-        .map_err(|e| format!("{}：{e}", table.display()))?;
-    let archive = Archive { raw: done.archive };
     let stem = table
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let name = archive
-        .meta("方案名")
-        .filter(|n| !n.is_empty())
-        .map(str::to_string)
-        .unwrap_or(stem.clone());
-    let key = archive
-        .meta("標識符")
-        .filter(|n| !n.is_empty())
-        .map(str::to_string)
-        .unwrap_or(stem);
+    let mut s = from_table(
+        &bytes,
+        &config,
+        &stem,
+        &table.display().to_string(),
+        inputs,
+        sampling,
+        progress,
+    )
+    .map_err(|e| format!("{}：{e}", table.display()))?;
+    s.source.config = given.map(std::path::Path::to_path_buf);
+    Ok(s)
+}
+
+/// 從碼表字節現算一個方案（本地檔或抓下來的）。`stem` 是元數據裏沒有名字時的退路，
+/// `origin` 寫進 [`Origin::Computed`]（路徑或網址）。
+pub fn from_table(
+    bytes: &[u8],
+    config: &serde_json::Value,
+    stem: &str,
+    origin: &str,
+    inputs: &crate::inputs::Inputs,
+    sampling: Option<yuhao_metrics_core::continuous::SamplingOptions>,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Scheme, String> {
+    let done = crate::compute::assess(bytes, config, inputs, sampling, progress)?;
+    let archive = Archive { raw: done.archive };
+    let pick = |k: &str| {
+        archive
+            .meta(k)
+            .filter(|n| !n.is_empty())
+            .map(str::to_string)
+            .unwrap_or(stem.to_string())
+    };
     Ok(Scheme {
-        key,
-        name,
+        key: pick("標識符"),
+        name: pick("方案名"),
         group: "重算".into(),
-        origin: Origin::Computed(table.display().to_string()),
+        origin: Origin::Computed(origin.to_string()),
         archive,
         details: Some(std::sync::Arc::new(done.details)),
+        source: Default::default(),
     })
 }
 

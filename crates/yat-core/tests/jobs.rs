@@ -1,0 +1,242 @@
+//! 抓碼表、重算、打開檔：用假的下載函數走完整條路（CI 不聯網）。
+
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+
+use yat_core::app::{App, PromptKind, Typed};
+use yat_core::archive::{Archive, Origin, Scheme};
+use yat_core::jobs::{Env, Outcome, Request};
+use yuhao_metrics_core::continuous::SamplingOptions;
+
+const TOY: &str = "的\td\n的\tdeee\n一\ty\n一\tyyyy\n是\ts\n是\tsfgh\n不\tb\n不\tbiii\n了\tl\n了\tlkjh\n人\tr\n人\trwww\n我\tw\n我\twqrt\n在\tz\n在\tzaaa\n有\ty\n有\tyfff\n他\tt\n他\ttbbb\n";
+const URL: &str = "https://example.test/toy.txt";
+
+fn data() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+fn inputs() -> Arc<yat_core::inputs::Inputs> {
+    static I: OnceLock<Arc<yat_core::inputs::Inputs>> = OnceLock::new();
+    I.get_or_init(|| {
+        let d = data();
+        Arc::new(yat_core::inputs::load(|n| std::fs::read(d.join(n)).ok()).unwrap())
+    })
+    .clone()
+}
+
+fn small() -> SamplingOptions {
+    SamplingOptions {
+        window: 10,
+        samples: 200,
+        ..Default::default()
+    }
+}
+
+/// 下載函數：`URL` 給 `body`，別的網址都失敗。
+fn env(body: &'static str) -> Env {
+    let d = data();
+    Env::new(
+        Box::new(move |n| std::fs::read(d.join(n)).ok()),
+        Box::new(move |url| match url {
+            URL => Ok(body.as_bytes().to_vec()),
+            _ => Err("連不上".into()),
+        }),
+    )
+    .with_inputs(inputs())
+}
+
+/// 一個像內置方案的存檔：玩具碼表算出來的，帶碼表下載鏈接。
+fn toy_scheme() -> Scheme {
+    let mut config = yat_core::jsonc::parse(yat_core::load::SCHEME_TEMPLATE).unwrap();
+    config["元數據"]["方案名"] = "玩具".into();
+    config["元數據"]["碼表下載鏈接"] = URL.into();
+    let done = yat_core::compute::assess(
+        TOY.as_bytes(),
+        &config,
+        &inputs(),
+        Some(small()),
+        &mut |_| {},
+    )
+    .unwrap();
+    Scheme {
+        key: "toy".into(),
+        name: "玩具".into(),
+        group: "測試".into(),
+        origin: Origin::Builtin,
+        archive: Archive { raw: done.archive },
+        details: None,
+        source: Default::default(),
+    }
+}
+
+fn recompute(env: &Env, s: Scheme, sampling: SamplingOptions) -> Outcome {
+    env.run(
+        Request::Recompute {
+            index: 3,
+            scheme: Box::new(s),
+            sampling,
+        },
+        &mut |_| {},
+    )
+}
+
+#[test]
+fn the_same_table_only_adds_details_and_keeps_every_number() {
+    let s = toy_scheme();
+    let before = s.archive.raw.clone();
+    match recompute(&env(TOY), s, small()) {
+        Outcome::Replace {
+            index,
+            scheme,
+            note,
+        } => {
+            assert_eq!(index, 3);
+            assert!(scheme.details.is_some());
+            assert!(scheme.source.table.is_some(), "抓過的碼表留着");
+            assert_eq!(scheme.origin, Origin::Builtin);
+            assert_eq!(scheme.archive.raw, before, "存檔一個數都不動");
+            assert!(note.contains("相同"), "{note}");
+        }
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn other_sampling_reruns_only_the_continuous_section() {
+    let s = toy_scheme();
+    let before = s.archive.raw.clone();
+    let other = SamplingOptions {
+        window: 20,
+        ..small()
+    };
+    let Outcome::Replace { scheme, .. } = recompute(&env(TOY), s, other) else {
+        panic!()
+    };
+    let got = &scheme.archive.raw["測評結果"];
+    assert_eq!(got["連續文本當量"]["窗口長度"], 20);
+    assert_eq!(got["靜態重碼分析"], before["測評結果"]["靜態重碼分析"]);
+    // 再按一次：碼表從記憶體拿，不再下載（下載函數這回只會失敗）。
+    let again = recompute(&env("x"), *scheme, small());
+    assert!(matches!(again, Outcome::Replace { .. }), "{again:?}");
+}
+
+#[test]
+fn a_changed_table_becomes_a_second_row() {
+    const NEW: &str = "的\td\n的\tdeee\n一\ty\n一\tyyyy\n是\ts\n是\tsfgh\n";
+    match recompute(&env(NEW), toy_scheme(), small()) {
+        Outcome::Add { scheme, note } => {
+            assert_eq!(scheme.name, "玩具");
+            assert!(scheme.key.starts_with("toy@"));
+            assert_eq!(scheme.origin, Origin::Computed(URL.into()));
+            assert_eq!(scheme.archive.raw["碼表元數據"]["總字符數"], 3);
+            assert!(note.contains("不是同一張"), "{note}");
+        }
+        o => panic!("{o:?}"),
+    }
+}
+
+#[test]
+fn download_errors_and_missing_links_are_reported() {
+    let mut s = toy_scheme();
+    s.archive.raw["元數據"]["碼表下載鏈接"] = "https://example.test/elsewhere.txt".into();
+    match recompute(&env(TOY), s.clone(), small()) {
+        Outcome::Failed(e) => assert!(e.contains("連不上") && e.contains("elsewhere"), "{e}"),
+        o => panic!("{o:?}"),
+    }
+    s.archive.raw["元數據"]["碼表下載鏈接"] = "".into();
+    assert!(!yat_core::jobs::can_recompute(&s));
+    // 界面上按 c：不交活，說一聲。
+    let mut app = App::new(vec![s]);
+    app.apply(yat_core::action::Action::Recompute);
+    assert!(app.request.is_none() && app.busy.is_none());
+    assert!(app.message.as_ref().is_some_and(|m| m.error));
+}
+
+#[test]
+fn the_app_hands_out_one_job_and_takes_the_outcome_back() {
+    let mut app = App::new(vec![toy_scheme()]);
+    app.sampling = small();
+    app.apply(yat_core::action::Action::Recompute);
+    let request = app.request.take().expect("交出一件活");
+    assert!(app.busy.is_some());
+    // 跑着的時候再按：不再交。
+    app.apply(yat_core::action::Action::Recompute);
+    assert!(app.request.is_none());
+    app.progress("連續文本當量");
+    assert!(app.busy.as_ref().unwrap().contains("連續文本當量"));
+    let outcome = env(TOY).run(request, &mut |_| {});
+    app.finish(outcome);
+    assert!(app.busy.is_none());
+    assert!(app.schemes[0].details.is_some());
+    assert!(!app.message.as_ref().unwrap().error);
+}
+
+#[test]
+fn open_reads_tables_and_archives_from_the_prompt() {
+    let dir = std::env::temp_dir().join(format!("yat-jobs-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let table = dir.join("toy.txt");
+    std::fs::write(&table, TOY).unwrap();
+    std::fs::write(dir.join("toy.jsonc"), yat_core::load::SCHEME_TEMPLATE).unwrap();
+
+    let mut app = App::new(vec![toy_scheme()]);
+    app.sampling = small();
+    app.apply(yat_core::action::Action::Open);
+    assert_eq!(app.prompt.as_ref().unwrap().kind, PromptKind::Open);
+    for c in format!("{}x", table.display()).chars() {
+        app.type_key(Typed::Char(c));
+    }
+    app.type_key(Typed::Backspace);
+    app.type_key(Typed::Enter);
+    assert!(app.prompt.is_none());
+    let request = app.request.take().expect("打開");
+    app.finish(env(TOY).run(request, &mut |_| {}));
+    assert_eq!(app.schemes.len(), 2);
+    assert_eq!(app.scheme, 1, "選中新打開的");
+    assert_eq!(
+        app.schemes[1].origin,
+        Origin::Computed(table.display().to_string())
+    );
+    assert!(app.schemes[1].details.is_some());
+
+    // 不存在的檔：說一聲，清單不變。
+    let missing = env(TOY).run(
+        Request::Open {
+            path: dir.join("nope.txt"),
+            sampling: small(),
+        },
+        &mut |_| {},
+    );
+    app.finish(missing);
+    assert_eq!(app.schemes.len(), 2);
+    assert!(app.message.as_ref().unwrap().error);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn search_filters_as_you_type_and_escape_clears_it() {
+    let mut app = App::new(vec![toy_scheme()]);
+    // 不在可搜索的地方：不開輸入框。
+    app.apply(yat_core::action::Action::Search);
+    assert!(app.prompt.is_none());
+    // 碼表解析那一頁：可以搜。
+    let row = yat_core::app::view_rows()
+        .iter()
+        .position(|r| {
+            *r == yat_core::app::ViewRow::Item(yat_core::app::View::Single(
+                yat_core::app::Analysis::Table,
+            ))
+        })
+        .unwrap();
+    app.select_view_row(row);
+    app.apply(yat_core::action::Action::Search);
+    for c in "yy".chars() {
+        app.type_key(Typed::Char(c));
+    }
+    assert_eq!(app.query, "yy");
+    app.type_key(Typed::Enter);
+    assert_eq!(app.query, "yy", "Enter 留着搜索詞");
+    app.apply(yat_core::action::Action::Search);
+    app.type_key(Typed::Esc);
+    assert_eq!(app.query, "", "Esc 清掉");
+}

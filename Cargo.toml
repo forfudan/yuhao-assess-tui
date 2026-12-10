@@ -23,6 +23,8 @@ sha2 = "0.10"
 # wasm 那一端（`rust/wasm/Cargo.toml`）為同一個原因開着它。
 serde_json = { version = "1.0", features = ["preserve_order", "float_roundtrip"] }
 unicode-segmentation = "1"
+# 抓碼表（網站的「抓取」鈕）：rustls，不靠系統的 OpenSSL。
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
 unicode-width = "0.2"
 zstd = { version = "0.13", default-features = false }
 

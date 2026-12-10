@@ -85,8 +85,39 @@ pub fn pad(text: &str, width: usize, align: Align) -> String {
 }
 
 pub fn render(doc: &Doc, width: usize) -> Vec<Line> {
+    render_with(doc, width, None).0
+}
+
+/// 游標那一格畫在第幾行、橫向從哪格到哪格。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CursorSpot {
+    pub line: usize,
+    pub x0: usize,
+    pub x1: usize,
+}
+
+/// 同 [`render`]，可點那張表的 `cursor`（行, 列）那一格反白，並交回它畫在哪。
+pub fn render_with(
+    doc: &Doc,
+    width: usize,
+    cursor: Option<(usize, usize)>,
+) -> (Vec<Line>, Option<CursorSpot>) {
     let mut out = Vec::new();
-    for b in &doc.blocks {
+    let mut spot = None;
+    let pick = doc.pick.as_ref().map(|p| p.block);
+    for (i, b) in doc.blocks.iter().enumerate() {
+        if Some(i) == pick {
+            if let (Block::Table(t), Some(c)) = (b, cursor) {
+                let (lines, at) = table_with(t, Some(c));
+                spot = at.map(|(line, x0, x1)| CursorSpot {
+                    line: out.len() + line,
+                    x0,
+                    x1,
+                });
+                out.extend(lines);
+                continue;
+            }
+        }
         match b {
             Block::Blank => out.push(Vec::new()),
             Block::Text(t, tn) => out.extend(wrap(t, tone(*tn), width)),
@@ -101,7 +132,7 @@ pub fn render(doc: &Doc, width: usize) -> Vec<Line> {
             Block::Histogram(h) => out.extend(histogram(h, width)),
         }
     }
-    out
+    (out, spot)
 }
 
 /// `標籤：[甲] 乙 丙  (t)`
@@ -142,7 +173,16 @@ pub fn column_widths(t: &Table) -> Vec<usize> {
 pub const GAP: usize = 2;
 
 pub fn table(t: &Table) -> Vec<Line> {
+    table_with(t, None).0
+}
+
+/// 同 [`table`]，`cursor`（行, 列）那一格反白；交回（那一格在第幾行, 起格, 止格）。
+pub fn table_with(
+    t: &Table,
+    cursor: Option<(usize, usize)>,
+) -> (Vec<Line>, Option<(usize, usize, usize)>) {
     let widths = column_widths(t);
+    let mut spot = None;
     let mut out = Vec::new();
     let mut head = Vec::new();
     for (i, (h, a)) in t.columns.iter().enumerate() {
@@ -152,19 +192,29 @@ pub fn table(t: &Table) -> Vec<Line> {
         head.push(Span::new(pad(h, widths[i], *a), theme::header()));
     }
     out.push(head);
-    for r in &t.rows {
+    for (ri, r) in t.rows.iter().enumerate() {
         let mut line = Vec::new();
+        let mut x = 0;
         for (i, c) in r.iter().enumerate() {
             if i > 0 {
                 line.push(Span::raw(" ".repeat(GAP)));
+                x += GAP;
             }
             let a = t.columns.get(i).map(|c| c.1).unwrap_or(Align::Left);
             let w = widths.get(i).copied().unwrap_or(0);
-            line.push(Span::new(pad(&c.text, w, a), tone(c.tone)));
+            let text = pad(&c.text, w, a);
+            let tw = str_width(&text);
+            if cursor == Some((ri, i)) {
+                spot = Some((out.len(), x, x + tw));
+                line.push(Span::new(text, theme::cursor_cell()));
+            } else {
+                line.push(Span::new(text, tone(c.tone)));
+            }
+            x += tw;
         }
         out.push(line);
     }
-    out
+    (out, spot)
 }
 
 // ── 鍵盤 ────────────────────────────────────────────────────────────────

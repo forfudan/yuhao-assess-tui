@@ -66,7 +66,13 @@ pub const FINGERS: [&str; 9] = [
 pub const ROWS: [&str; 5] = ["數字排", "上排", "中排", "下排", "空格排"];
 
 /// 一顆鍵的（顯示頻率, 顯示用的次數）：`KeyboardHeatmapPage.tsx` 的 `getKeyData`。
-pub fn key_frequency(dist: &[(String, f64)], key: &str, simulate: bool) -> (f64, f64) {
+/// `code_length`：平均碼長（有碼表時是碼表的，沒有就是 [`FALLBACK_CODE_LENGTH`]）。
+pub fn key_frequency(
+    dist: &[(String, f64)],
+    key: &str,
+    simulate: bool,
+    code_length: f64,
+) -> (f64, f64) {
     let mut count = dist
         .iter()
         .find(|(k, _)| k == key)
@@ -75,7 +81,7 @@ pub fn key_frequency(dist: &[(String, f64)], key: &str, simulate: bool) -> (f64,
     let total: f64 = dist.iter().map(|(_, v)| v).sum();
     if simulate && total > 0.0 {
         let ratio = PUNCTUATION_CHAR_RATIO
-            / (PUNCTUATION_CHAR_RATIO + (1.0 - PUNCTUATION_CHAR_RATIO) * FALLBACK_CODE_LENGTH);
+            / (PUNCTUATION_CHAR_RATIO + (1.0 - PUNCTUATION_CHAR_RATIO) * code_length);
         let remaining = 1.0 - ratio;
         let compressed = count / total * remaining;
         match punctuation_share(key) {
@@ -104,8 +110,8 @@ fn distribution(s: &Scheme, short: bool) -> Option<Vec<(String, f64)>> {
     )
 }
 
-fn cap(dist: &[(String, f64)], key: &str, label: &str, span: u8, simulate: bool) -> Key {
-    let (f, count) = key_frequency(dist, key, simulate);
+fn cap(dist: &[(String, f64)], key: &str, label: &str, span: u8, sim: (bool, f64)) -> Key {
+    let (f, count) = key_frequency(dist, key, sim.0, sim.1);
     Key {
         label: label.to_string(),
         value: (count > 0.0).then(|| percent(f, 1)),
@@ -177,6 +183,13 @@ pub fn heatmap(s: &Scheme, short: bool, simulate: bool) -> Doc {
         d.warn("存檔裏沒有鍵位熱力。");
         return d;
     };
+    // 有碼表就照網站用碼表的平均碼長，沒有就按 2 算（網站對內置方案也是）。
+    let length = s
+        .details
+        .as_ref()
+        .map(|det| det.average_code_length[short as usize])
+        .unwrap_or(FALLBACK_CODE_LENGTH);
+    let simulate = (simulate, length);
     let mut rows: Vec<Vec<Key>> = KEY_ROWS
         .iter()
         .map(|row| {
@@ -233,6 +246,10 @@ pub fn heatmap(s: &Scheme, short: bool, simulate: bool) -> Doc {
         rows: vec![st.fingers.iter().map(|x| Cell::new(p(*x))).collect()],
     }));
     d.blank();
-    d.dim("模擬標點：現代漢語文本中標點約占 13%，按 ; 10%、, 40%、. 40%、/ 5%、' 5% 疊加到按鍵統計上（平均碼長按 2 算，與網站對內置方案相同）。統計分析用的是存檔原始次數，不受這一項影響。");
+    let basis = match s.details {
+        Some(_) => format!("平均碼長取碼表的 {}", to_fixed(length, 2)),
+        None => "沒有碼表，平均碼長按 2 算，與網站對內置方案相同".into(),
+    };
+    d.dim(format!("模擬標點：現代漢語文本中標點約占 13%，按 ; 10%、, 40%、. 40%、/ 5%、' 5% 疊加到按鍵統計上（{basis}）。統計分析用的是存檔原始次數，不受這一項影響。"));
     d
 }

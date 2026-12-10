@@ -31,6 +31,20 @@ pub enum Action {
     ToggleShown,
     /// 方案欄：全選／只留游標這一個。
     ToggleAll,
+    /// 重算選中的方案：抓碼表（或重讀本地碼表與配置）再算。
+    Recompute,
+    /// 在主表的清單裏搜索（彈出的詳情清單、碼表）。
+    Search,
+    /// 打開一個方案存檔或碼表。
+    Open,
+    /// 連續當量：換窗口長度。
+    NextWindow,
+    PrevWindow,
+    /// 連續當量：換抽樣次數。
+    NextSamples,
+    PrevSamples,
+    /// 把彈出清單裏的字複製到剪貼板（OSC 52）。
+    Copy,
     Help,
     Quit,
 }
@@ -87,6 +101,14 @@ impl Action {
             Action::Sort => "sort",
             Action::ToggleShown => "scheme.toggle",
             Action::ToggleAll => "scheme.toggle-all",
+            Action::Recompute => "recompute",
+            Action::Search => "search",
+            Action::Open => "open",
+            Action::NextWindow => "window.next",
+            Action::PrevWindow => "window.prev",
+            Action::NextSamples => "samples.next",
+            Action::PrevSamples => "samples.prev",
+            Action::Copy => "copy",
             Action::Help => "help",
             Action::Quit => "quit",
         }
@@ -109,8 +131,8 @@ impl Action {
             Action::PageDown => "下翻半頁",
             Action::Top => "到頂",
             Action::Bottom => "到底",
-            Action::Enter => "進主表",
-            Action::Back => "回側欄／關幫助",
+            Action::Enter => "進主表／打開游標那一格的詳情",
+            Action::Back => "關詳情／清搜索／回側欄",
             Action::NextFrequency => "下一份字頻",
             Action::PrevFrequency => "上一份字頻",
             Action::ToggleCode => "全碼／簡碼（出簡）",
@@ -122,6 +144,14 @@ impl Action {
             Action::Sort => "按這一列排序（升→降→原序）",
             Action::ToggleShown => "方案欄：這個方案進／出聯賽表",
             Action::ToggleAll => "方案欄：全部進聯賽表／只留這一個",
+            Action::Recompute => "重算選中的方案（抓碼表，或重讀本地碼表與配置）",
+            Action::Search => "搜索彈出的清單或碼表",
+            Action::Open => "打開方案存檔或碼表",
+            Action::NextWindow => "連續當量：下一個窗口長度",
+            Action::PrevWindow => "連續當量：上一個窗口長度",
+            Action::NextSamples => "連續當量：下一個抽樣次數",
+            Action::PrevSamples => "連續當量：上一個抽樣次數",
+            Action::Copy => "複製彈出清單裏的字",
             Action::Help => "幫助",
             Action::Quit => "退出",
         }

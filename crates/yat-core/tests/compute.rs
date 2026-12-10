@@ -83,10 +83,15 @@ fn recomputed_archives_match_the_website() {
         let stored: Value = serde_json::from_slice(&bytes).unwrap();
         let mut config = stored.clone();
         config.as_object_mut().unwrap().remove("測評結果");
-        let got =
-            yat_core::compute::assess(&table, &config, &inputs, Default::default(), &mut |_| {})
-                .expect(key)
-                .archive;
+        let got = yat_core::compute::assess(
+            &table,
+            &config,
+            &inputs,
+            Some(Default::default()),
+            &mut |_| {},
+        )
+        .expect(key)
+        .archive;
         // 碼表元數據重算過：哈希與網站同一個算法，應與存檔那一份相同。
         assert_eq!(
             got["碼表元數據"]["哈希值"], stored["碼表元數據"]["哈希值"],
@@ -135,7 +140,7 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
         table.as_bytes(),
         &odd,
         &inputs,
-        Default::default(),
+        Some(Default::default()),
         &mut |_| {},
     )
     .unwrap()
@@ -146,7 +151,7 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
         table.as_bytes(),
         &odd,
         &inputs,
-        Default::default(),
+        Some(Default::default()),
         &mut |_| {}
     )
     .is_err());
@@ -154,13 +159,31 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
         table.as_bytes(),
         &config,
         &inputs,
-        Default::default(),
+        Some(Default::default()),
         &mut |_| {},
     )
     .unwrap();
-    // 玩具碼表的全碼兩兩不同：最大候選是 1，不列「最擠的編碼」（不然每個編碼都並列）。
-    assert!(done.details.crowded.is_empty());
-    assert_eq!(done.details.selections.len(), 5);
+    let det = &done.details;
+    assert_eq!(det.selections.len(), 5);
+    // 全碼兩兩不同：沒有要選重的字；簡碼 y 上有「一」「有」，出簡兩種次序各一個。
+    assert!(det.selections[0][0][0].is_empty());
+    assert_eq!(det.selections[0][1][0].len(), 1);
+    assert_eq!(det.selections[0][1][1].len(), 1);
+    // 頻率降序：「一」比「有」常用，選重的是「有」；碼表原序：「一」先出現，也是「有」。
+    assert_eq!(det.selections[0][1][0][0].character, "有");
+    assert_eq!(det.selections[0][1][0][0].candidates[0].0, "一");
+    assert_eq!(det.chars_on("deee"), ["的"]);
+    assert_eq!(det.entries.len(), 10);
+    assert_eq!(det.entries[0].character, "的");
+    assert_eq!(det.entries[0].full, "deee");
+    assert_eq!(det.entries[0].short, "d");
+    assert_eq!(det.entries[0].short_with_selection, "d_");
+    assert!(!det.has_words);
+    assert_eq!(det.equivalence[0].len(), 4);
+    assert_eq!(det.short_ranks.len(), 5);
+    assert!(det.average_code_length[0] > det.average_code_length[1]);
+    // 模板的選重鍵是 ; 與 '，玩具碼表只用字母：不衝突。
+    assert!(det.selection_key_conflicts.is_empty());
     let got = done.archive;
     let r = &got["測評結果"];
     for section in [
@@ -187,8 +210,31 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
         origin: yat_core::archive::Origin::Computed("toy.txt".into()),
         archive: yat_core::archive::Archive { raw: got },
         details: Some(std::sync::Arc::new(done.details)),
+        source: Default::default(),
     };
     yat_core::views::static_duplicates(&scheme);
     yat_core::views::heatmap(&scheme, true, true);
     assert!(yat_core::views::has_continuous(&scheme));
+    // 每一項可點的格都打得開；有碼表，所以不提示「要碼表」。
+    use yat_core::app::Analysis;
+    for a in Analysis::ALL {
+        for row in 0..12 {
+            for col in 0..6 {
+                if let Some(d) = yat_core::views::drill(&scheme, a, row, col) {
+                    let warned = d.blocks.iter().any(|b| matches!(b, yat_core::doc::Block::Text(t, _) if t.contains("要碼表纔算得出")));
+                    assert!(!warned, "{a:?} {row} {col}");
+                }
+            }
+        }
+    }
+    let table = yat_core::views::code_table(&scheme, "yyyy");
+    let rows: Vec<_> = table
+        .blocks
+        .iter()
+        .filter_map(|b| match b {
+            yat_core::doc::Block::Table(t) => Some(t.rows.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows, [1]);
 }

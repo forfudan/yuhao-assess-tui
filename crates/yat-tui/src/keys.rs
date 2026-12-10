@@ -19,6 +19,7 @@ pub enum Key {
     PageDown,
     Home,
     End,
+    Backspace,
 }
 
 impl Key {
@@ -40,6 +41,7 @@ impl Key {
             Key::PageDown => "PgDn".into(),
             Key::Home => "Home".into(),
             Key::End => "End".into(),
+            Key::Backspace => "Backspace".into(),
         }
     }
 }
@@ -83,6 +85,14 @@ pub fn bindings() -> Vec<(Key, Action)> {
         (Char('R'), PrevReference),
         (Char(']'), NextTier),
         (Char('['), PrevTier),
+        (Char('c'), Recompute),
+        (Char('/'), Search),
+        (Char('o'), Open),
+        (Char('w'), NextWindow),
+        (Char('W'), PrevWindow),
+        (Char('n'), NextSamples),
+        (Char('N'), PrevSamples),
+        (Char('y'), Copy),
         (Char('?'), Help),
         (Char('q'), Quit),
         (Ctrl('c'), Quit),
@@ -96,20 +106,43 @@ pub fn action_for(key: Key) -> Option<Action> {
         .map(|(_, a)| a)
 }
 
-/// 一個動作的所有鍵，寫成 `j/↓`。
-pub fn keys_of(action: Action) -> String {
+/// 一個動作的所有鍵的寫法。
+pub fn key_labels(action: Action) -> Vec<String> {
     bindings()
         .into_iter()
         .filter(|(_, a)| *a == action)
         .map(|(k, _)| k.label())
-        .collect::<Vec<_>>()
-        .join("/")
+        .collect()
+}
+
+/// 一個動作的所有鍵，寫成 `j/↓`。
+pub fn keys_of(action: Action) -> String {
+    key_labels(action).join("/")
+}
+
+/// 按下一個鍵：輸入框開着就交給它，否則查鍵表。
+pub fn dispatch(app: &mut yat_core::app::App, key: Key) {
+    use yat_core::app::Typed;
+    if app.prompt.is_some() {
+        let typed = match key {
+            Key::Char(c) => Typed::Char(c),
+            Key::Backspace => Typed::Backspace,
+            Key::Enter => Typed::Enter,
+            Key::Esc | Key::Ctrl('c') | Key::Ctrl('g') => Typed::Esc,
+            _ => return,
+        };
+        app.type_key(typed);
+        return;
+    }
+    if let Some(a) = action_for(key) {
+        app.apply(a);
+    }
 }
 
 /// 讀 `--keys` 的字串：普通字元是它自己，`\{name}` 是特殊鍵。
 ///
 /// 特殊鍵：`space` `tab` `s-tab` `enter` `esc` `up` `down` `left` `right`
-/// `pgup` `pgdn` `home` `end` `c-<字母>`。
+/// `pgup` `pgdn` `home` `end` `bs` `c-<字母>`。
 pub fn parse(s: &str) -> Result<Vec<Key>, String> {
     let mut out = Vec::new();
     let mut rest = s;
@@ -133,6 +166,7 @@ pub fn parse(s: &str) -> Result<Vec<Key>, String> {
                 "pgdn" => Key::PageDown,
                 "home" => Key::Home,
                 "end" => Key::End,
+                "bs" => Key::Backspace,
                 n if n.starts_with("c-") && n.chars().count() == 3 => {
                     Key::Ctrl(n.chars().nth(2).unwrap())
                 }
@@ -157,7 +191,7 @@ pub fn markdown_table() -> String {
             continue;
         }
         seen.push(a);
-        let keys: Vec<String> = keys_of(a).split('/').map(|k| format!("`{k}`")).collect();
+        let keys: Vec<String> = key_labels(a).iter().map(|k| format!("`{k}`")).collect();
         out.push_str(&format!("| {} | {} |\n", keys.join(" "), a.describe()));
     }
     out

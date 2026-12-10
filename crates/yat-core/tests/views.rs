@@ -115,6 +115,7 @@ fn the_shared_range_comes_from_both_charts_and_the_reference() {
             tier: 7,
             reference: Some(joy),
             bins: 56,
+            sampling: (100, 20_000),
         },
     );
     let h = d
@@ -148,9 +149,30 @@ fn every_view_builds_for_every_scheme() {
     let s = schemes();
     for x in &s {
         views::static_duplicates(x);
-        views::dynamic_selection(x, 0, false);
+        views::dynamic_selection(x);
         views::maximum_candidates(x);
-        views::speed_equivalent(x, 0, false);
+        views::speed_equivalent(x);
+        views::code_table(x, "a");
+        // 沒有碼表：要碼表的格打得開，說怎麼取碼表；不要碼表的照常列。
+        for a in yat_core::app::Analysis::ALL {
+            let doc = match a {
+                yat_core::app::Analysis::Dynamic => views::dynamic_selection(x),
+                yat_core::app::Analysis::Speed => views::speed_equivalent(x),
+                yat_core::app::Analysis::Candidates => views::maximum_candidates(x),
+                yat_core::app::Analysis::ShortCode => views::short_code_efficiency(x),
+                _ => continue,
+            };
+            let p = doc.pick.clone().expect("可點");
+            for row in 0..doc.pick_rows() {
+                for &col in &p.columns {
+                    assert!(
+                        views::drill(x, a, row, col).is_some(),
+                        "{} {a:?} {row} {col}",
+                        x.key
+                    );
+                }
+            }
+        }
         views::short_code_efficiency(x);
         views::heatmap(x, false, true);
         views::heatmap(x, true, false);
@@ -162,6 +184,7 @@ fn every_view_builds_for_every_scheme() {
                     tier,
                     reference: s.first(),
                     bins: 30,
+                    sampling: (100, 20_000),
                 },
             );
         }

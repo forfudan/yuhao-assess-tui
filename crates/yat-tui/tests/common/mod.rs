@@ -17,7 +17,7 @@ pub fn app() -> yat_core::app::App {
 
 pub fn check(name: &str, keys: &str, width: u16, height: u16) {
     let keys = yat_tui::keys::parse(keys).expect("鍵");
-    let got = yat_tui::offscreen::shot(&mut app(), &keys, width, height);
+    let got = yat_tui::offscreen::shot(&mut app(), &keys, width, height, None);
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
         .join(format!("{name}.txt"));

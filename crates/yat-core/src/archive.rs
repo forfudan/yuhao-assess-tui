@@ -50,6 +50,18 @@ pub struct Scheme {
     /// 現算的方案順手算好的詳情：網站那幾個要碼表纔開得了的彈窗（要選重的字、
     /// 最大候選那個編碼上的字）。讀存檔來的方案沒有。
     pub details: Option<std::sync::Arc<crate::compute::Details>>,
+    /// 重算要的東西：配置檔在哪、抓過的碼表。
+    pub source: Source,
+}
+
+/// 一個方案怎麼重算。
+#[derive(Debug, Clone, Default)]
+pub struct Source {
+    /// 現算本地碼表時用的方案配置（`--scheme` 給的那一份）；`None` 就找碼表旁邊同名的，
+    /// 再沒有就拿存檔本身當配置。
+    pub config: Option<std::path::PathBuf>,
+    /// 抓過的碼表，換抽樣參數重算時不必再抓一次。只在記憶體裏。
+    pub table: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl Archive {

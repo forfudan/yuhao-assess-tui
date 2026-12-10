@@ -21,14 +21,32 @@ fn league_narrow_scrolls_columns() {
 
 #[test]
 fn single_views() {
-    // 指標欄從第一項往下：靜態重碼是第八項。
-    check("static", "2jjjjjjj", 130, 40);
-    check("dynamic", "2jjjjjjjj", 130, 40);
-    check("candidates", "2jjjjjjjjj", 120, 40);
-    check("speed", "2jjjjjjjjjj", 120, 40);
-    check("short-code", "2jjjjjjjjjjjj", 120, 40);
+    // 指標欄從第一項往下：碼表解析是第八項，靜態重碼第九項。
+    check("code-table", "2jjjjjjj", 120, 30);
+    check("static", "2jjjjjjjj", 130, 40);
+    check("dynamic", "2jjjjjjjjj", 130, 40);
+    check("candidates", "2jjjjjjjjjj", 120, 40);
+    check("speed", "2jjjjjjjjjjj", 120, 40);
+    check("short-code", "2jjjjjjjjjjjjj", 120, 40);
     check("heatmap-short", "2G3t", 120, 44);
     check("continuous", "2Gkk", 120, 44);
+}
+
+#[test]
+fn drills() {
+    // 簡碼效率：游標到 N=10 一行、北語一列，Enter 看新增的簡碼字（存檔就有，不要碼表）。
+    check("drill-short-code", "2jjjjjjjjjjjjj3jjl\\{enter}", 120, 30);
+    // 再搜「的」：只留這一行，標題上寫着搜索詞。
+    check(
+        "drill-short-code-search",
+        "2jjjjjjjjjjjjj3j\\{enter}/的\\{enter}",
+        120,
+        24,
+    );
+    // 候選個數：GB2312 那一行的全部編碼；沒有碼表，說怎麼取。
+    check("drill-candidates", "2jjjjjjjjjj3\\{enter}", 120, 30);
+    // 動態選重：要碼表的一格，提示按 c。
+    check("drill-dynamic-needs-table", "2jjjjjjjjj3\\{enter}", 100, 24);
 }
 
 #[test]
@@ -37,7 +55,7 @@ fn help_page() {
     // 矮屏放不下全部鍵：j 捲到底，底邊寫着位置。
     check(
         "help-scrolled",
-        "?\\{end}jjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+        "?\\{end}jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
         80,
         20,
     );

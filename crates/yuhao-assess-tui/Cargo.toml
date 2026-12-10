@@ -15,4 +15,5 @@ path = "src/main.rs"
 yat-core = { path = "../yat-core" }
 yat-data = { path = "../yat-data" }
 yat-tui = { path = "../yat-tui" }
+ureq.workspace = true
 yuhao-metrics-core = { path = "../../../yuhao-metrics/rust/core" }

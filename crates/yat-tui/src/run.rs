@@ -13,7 +13,7 @@ use ratatui::layout::{Position, Rect};
 use yat_core::action::{Action, Panel};
 use yat_core::app::{view_rows, App, ViewRow};
 
-use crate::keys::{action_for, Key};
+use crate::keys::Key;
 use crate::layout::Seats;
 
 /// 拿下終端：先裝 panic hook，再 raw 模式、備用屏幕、鼠標。
@@ -83,6 +83,7 @@ pub fn key_of(code: KeyCode, mods: KeyModifiers) -> Option<Key> {
         KeyCode::PageDown => Key::PageDown,
         KeyCode::Home => Key::Home,
         KeyCode::End => Key::End,
+        KeyCode::Backspace => Key::Backspace,
         _ => return None,
     })
 }
@@ -177,12 +178,46 @@ fn window(at: usize, len: usize, height: usize) -> usize {
     at.saturating_sub(height / 2).min(len - height)
 }
 
-pub fn run(app: &mut App) -> std::io::Result<()> {
+/// 事件迴圈收的東西：鍵盤鼠標，與在跑的活報回來的進度和結果。
+enum Msg {
+    Input(Event),
+    Progress(String),
+    Done(yat_core::jobs::Outcome),
+}
+
+/// OSC 52：讓終端把字寫進剪貼板（遠端 ssh 也行）。
+pub fn osc52(text: &str) -> String {
+    format!("\x1b]52;c;{}\x07", base64(text.as_bytes()))
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+pub fn run(app: &mut App, env: std::sync::Arc<yat_core::jobs::Env>) -> std::io::Result<()> {
     let mut screen = Screen::enter()?;
-    let (tx, rx) = mpsc::channel::<Event>();
+    let (tx, rx) = mpsc::channel::<Msg>();
+    let input = tx.clone();
     std::thread::spawn(move || {
         while let Ok(ev) = event::read() {
-            if tx.send(ev).is_err() {
+            if input.send(Msg::Input(ev)).is_err() {
                 break;
             }
         }
@@ -192,19 +227,49 @@ pub fn run(app: &mut App) -> std::io::Result<()> {
         screen.terminal.draw(|f| {
             seats = crate::draw::draw(f.buffer_mut(), app);
         })?;
-        let Ok(ev) = rx.recv() else { break };
-        match ev {
-            Event::Key(k) if k.kind != KeyEventKind::Release => {
-                if let Some(a) = key_of(k.code, k.modifiers).and_then(action_for) {
-                    app.apply(a);
+        if let Some(text) = app.clipboard.take() {
+            let mut out = stdout();
+            let _ = out.write_all(osc52(&text).as_bytes());
+            let _ = out.flush();
+        }
+        if let Some(request) = app.request.take() {
+            let (tx, env) = (tx.clone(), env.clone());
+            std::thread::spawn(move || {
+                let progress_tx = tx.clone();
+                let outcome = env.run(request, &mut |step| {
+                    let _ = progress_tx.send(Msg::Progress(step.to_string()));
+                });
+                let _ = tx.send(Msg::Done(outcome));
+            });
+        }
+        let Ok(msg) = rx.recv() else { break };
+        match msg {
+            Msg::Input(Event::Key(k)) if k.kind != KeyEventKind::Release => {
+                if let Some(key) = key_of(k.code, k.modifiers) {
+                    crate::keys::dispatch(app, key);
                 }
             }
-            Event::Mouse(m) => mouse(app, &seats, m.kind, m.column, m.row),
-            _ => {}
+            Msg::Input(Event::Mouse(m)) => mouse(app, &seats, m.kind, m.column, m.row),
+            Msg::Input(_) => {}
+            Msg::Progress(step) => app.progress(&step),
+            Msg::Done(outcome) => app.finish(outcome),
         }
         if app.quit {
             break;
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_matches_the_standard_alphabet() {
+        assert_eq!(super::base64(b""), "");
+        assert_eq!(super::base64(b"f"), "Zg==");
+        assert_eq!(super::base64(b"fo"), "Zm8=");
+        assert_eq!(super::base64(b"foo"), "Zm9v");
+        assert_eq!(super::base64("的".as_bytes()), "55qE");
+        assert_eq!(super::osc52("a"), "\x1b]52;c;YQ==\x07");
+    }
 }

@@ -13,9 +13,11 @@ pub enum View {
     Single(Analysis),
 }
 
-/// 單個方案的七項分析。
+/// 單個方案的八項分析。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Analysis {
+    /// 碼表解析：碼表裏每個字的編碼（要碼表）。
+    Table,
     Static,
     Dynamic,
     Candidates,
@@ -27,7 +29,8 @@ pub enum Analysis {
 
 impl Analysis {
     /// 照網站側欄的順序（`Sidebar.tsx`）：連續當量排在速度當量後面。
-    pub const ALL: [Analysis; 7] = [
+    pub const ALL: [Analysis; 8] = [
+        Analysis::Table,
         Analysis::Static,
         Analysis::Dynamic,
         Analysis::Candidates,
@@ -39,6 +42,7 @@ impl Analysis {
 
     pub fn label(self) -> &'static str {
         match self {
+            Analysis::Table => "碼表解析",
             Analysis::Static => "靜態重碼",
             Analysis::Dynamic => "動態選重",
             Analysis::Candidates => "候選個數",
@@ -68,6 +72,41 @@ pub fn view_rows() -> Vec<ViewRow> {
     );
     rows
 }
+
+/// 底下那一行輸入框。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptKind {
+    /// 搜索彈出的清單或碼表：邊打邊篩。
+    Search,
+    /// 打開一個檔：方案存檔或碼表的路徑。
+    Open,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prompt {
+    pub kind: PromptKind,
+    pub text: String,
+}
+
+/// 輸入框開着時交進來的鍵。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Typed {
+    Char(char),
+    Backspace,
+    Enter,
+    Esc,
+}
+
+/// 狀態欄上的一句話，按下一個鍵就收掉。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub text: String,
+    pub error: bool,
+}
+
+/// 連續當量能選的窗口長度與抽樣次數（網站連續當量頁的兩個下拉）。
+pub const WINDOWS: [usize; 5] = [10, 20, 50, 100, 200];
+pub const SAMPLES: [usize; 4] = [5_000, 20_000, 50_000, 100_000];
 
 pub struct App {
     pub schemes: Vec<Scheme>,
@@ -102,6 +141,23 @@ pub struct App {
     pub panel_heights: [usize; 4],
     /// 單方案視圖的橫向捲動（格）。表比主表寬時 h/l 左右捲。
     pub main_hscroll: usize,
+    /// 單方案視圖裏可點那張表的游標：（行, `Pick::columns` 的下標）。
+    pub cursor: (usize, usize),
+    /// 打開了的詳情清單：（行, 表的列下標）。主表換成那一張清單，同網站的彈窗。
+    pub drill: Option<(usize, usize)>,
+    pub drill_scroll: usize,
+    /// 搜索：篩彈出的清單（或碼表解析那一頁）。
+    pub query: String,
+    pub prompt: Option<Prompt>,
+    /// 在跑的活（重算、打開檔）與它跑到哪一步。
+    pub busy: Option<String>,
+    pub message: Option<Message>,
+    /// 交給界面那一層去跑的活；它取走後跑完叫 [`App::finish`]。
+    pub request: Option<crate::jobs::Request>,
+    /// 重算時連續當量的窗口與抽樣次數。
+    pub sampling: yuhao_metrics_core::continuous::SamplingOptions,
+    /// 要寫進剪貼板的字；界面那一層取走後送 OSC 52。
+    pub clipboard: Option<String>,
 }
 
 impl App {
@@ -132,6 +188,16 @@ impl App {
             quit: false,
             panel_heights: [20; 4],
             main_hscroll: 0,
+            cursor: (0, 0),
+            drill: None,
+            drill_scroll: 0,
+            query: String::new(),
+            prompt: None,
+            busy: None,
+            message: None,
+            request: None,
+            sampling: Default::default(),
+            clipboard: None,
         }
     }
 
@@ -176,8 +242,39 @@ impl App {
             }
             return;
         }
+        self.message = None;
         match action {
             Action::Quit => self.quit = true,
+            Action::Recompute => self.recompute(),
+            Action::Search => self.start_search(),
+            Action::Open => {
+                self.prompt = Some(Prompt {
+                    kind: PromptKind::Open,
+                    text: String::new(),
+                })
+            }
+            Action::NextWindow | Action::PrevWindow => {
+                let w = step_in(&WINDOWS, self.sampling.window, action == Action::NextWindow);
+                self.sampling.window = w;
+                self.say(format!("連續當量窗口改成 {w} 字：按 c 重算"), false);
+            }
+            Action::NextSamples | Action::PrevSamples => {
+                let n = step_in(
+                    &SAMPLES,
+                    self.sampling.samples,
+                    action == Action::NextSamples,
+                );
+                self.sampling.samples = n;
+                self.say(format!("連續當量抽樣改成 {n} 次：按 c 重算"), false);
+            }
+            Action::Copy => match self.drill_doc().and_then(|d| d.copy) {
+                Some(text) => {
+                    let n = text.chars().count();
+                    self.clipboard = Some(text);
+                    self.say(format!("已複製 {n} 個字到剪貼板"), false);
+                }
+                None => self.say("這裏沒有可複製的字（先按 Enter 打開簡碼效率的一格）", true),
+            },
             Action::Help => {
                 self.help = true;
                 self.help_scroll = 0;
@@ -198,10 +295,22 @@ impl App {
             Action::Enter => {
                 if matches!(self.focus, Panel::Schemes | Panel::Views) {
                     self.focus = Panel::Main;
+                } else if self.focus == Panel::Main {
+                    self.open_drill();
                 }
             }
             Action::Back => {
-                if matches!(self.focus, Panel::Main | Panel::Detail) {
+                if self.drill.is_some() && self.focus == Panel::Main {
+                    if self.query.is_empty() {
+                        self.drill = None;
+                    } else {
+                        self.query.clear();
+                        self.drill_scroll = 0;
+                    }
+                } else if !self.query.is_empty() && self.focus == Panel::Main {
+                    self.query.clear();
+                    self.main_scroll = 0;
+                } else if matches!(self.focus, Panel::Main | Panel::Detail) {
                     self.focus = Panel::Views;
                 }
             }
@@ -264,6 +373,10 @@ impl App {
         self.main_hscroll = 0;
         self.column = 0;
         self.sort = None;
+        self.cursor = (0, 0);
+        self.drill = None;
+        self.drill_scroll = 0;
+        self.query.clear();
     }
 
     /// 選中第 `i` 個方案（點擊用）。
@@ -331,8 +444,18 @@ impl App {
                         self.select_scheme(s);
                     }
                 }
-                View::Single(_) => {
-                    self.main_scroll = clamp_add(self.main_scroll, delta, usize::MAX / 4);
+                View::Single(a) => {
+                    if self.drill.is_some() {
+                        self.drill_scroll = clamp_add(self.drill_scroll, delta, usize::MAX / 4);
+                        return;
+                    }
+                    let doc = self.doc(a, 40);
+                    match doc.pick {
+                        Some(_) => self.cursor.0 = clamp_add(self.cursor.0, delta, doc.pick_rows()),
+                        None => {
+                            self.main_scroll = clamp_add(self.main_scroll, delta, usize::MAX / 4)
+                        }
+                    }
                 }
             },
             Panel::Detail => {
@@ -351,6 +474,14 @@ impl App {
                         true => (self.column + 1).min(n.saturating_sub(1)),
                         false => self.column.saturating_sub(1),
                     };
+                } else if let Some(n) = self
+                    .pick_columns()
+                    .filter(|&n| n > 1 && self.drill.is_none())
+                {
+                    self.cursor.1 = match right {
+                        true => (self.cursor.1 + 1).min(n - 1),
+                        false => self.cursor.1.saturating_sub(1),
+                    };
                 } else {
                     // 畫的那一層按表寬夾回來。
                     self.main_hscroll = match right {
@@ -367,6 +498,181 @@ impl App {
 }
 
 impl App {
+    fn say(&mut self, text: impl Into<String>, error: bool) {
+        self.message = Some(Message {
+            text: text.into(),
+            error,
+        });
+    }
+
+    /// 單方案視圖裏可點那張表有幾列可停；沒有可點的表是 `None`。
+    fn pick_columns(&self) -> Option<usize> {
+        match self.view() {
+            View::Single(a) => self.doc(a, 40).pick.map(|p| p.columns.len()),
+            View::League(_) => None,
+        }
+    }
+
+    /// 游標那一格落在表的哪一行哪一列（夾在表裏）。
+    pub fn cursor_cell(&self, doc: &crate::doc::Doc) -> Option<(usize, usize)> {
+        let p = doc.pick.as_ref()?;
+        let rows = doc.pick_rows();
+        if rows == 0 || p.columns.is_empty() {
+            return None;
+        }
+        let col = p.columns[self.cursor.1.min(p.columns.len() - 1)];
+        Some((self.cursor.0.min(rows - 1), col))
+    }
+
+    fn open_drill(&mut self) {
+        let View::Single(a) = self.view() else { return };
+        if self.drill.is_some() {
+            return;
+        }
+        let doc = self.doc(a, 40);
+        let Some(cell) = self.cursor_cell(&doc) else {
+            return;
+        };
+        let Some(s) = self.selected() else { return };
+        if crate::views::drill(s, a, cell.0, cell.1).is_some() {
+            self.drill = Some(cell);
+            self.drill_scroll = 0;
+            self.query.clear();
+        }
+    }
+
+    /// 打開了的詳情清單（已按搜索篩過）。
+    pub fn drill_doc(&self) -> Option<crate::doc::Doc> {
+        let View::Single(a) = self.view() else {
+            return None;
+        };
+        let (row, col) = self.drill?;
+        let mut d = crate::views::drill(self.selected()?, a, row, col)?;
+        d.filter(&self.query);
+        Some(d)
+    }
+
+    fn start_search(&mut self) {
+        let searchable = self.drill.is_some() || self.view() == View::Single(Analysis::Table);
+        if !searchable {
+            self.say(
+                "先按 Enter 打開一格的詳情清單，或到「碼表解析」，再按 / 搜索",
+                true,
+            );
+            return;
+        }
+        self.focus = Panel::Main;
+        self.prompt = Some(Prompt {
+            kind: PromptKind::Search,
+            text: self.query.clone(),
+        });
+    }
+
+    fn recompute(&mut self) {
+        if self.busy.is_some() {
+            self.say("還有一件在跑，等它跑完", true);
+            return;
+        }
+        let Some(s) = self.selected() else { return };
+        if !crate::jobs::can_recompute(s) {
+            self.say(
+                format!("{} 沒有碼表下載鏈接，也不是本地碼表，算不了", s.name),
+                true,
+            );
+            return;
+        }
+        let request = crate::jobs::Request::Recompute {
+            index: self.scheme,
+            scheme: Box::new(s.clone()),
+            sampling: self.sampling,
+        };
+        self.busy = Some(request.label());
+        self.request = Some(request);
+    }
+
+    /// 輸入框開着時的一個鍵。
+    pub fn type_key(&mut self, t: Typed) {
+        let Some(p) = self.prompt.as_mut() else {
+            return;
+        };
+        match t {
+            Typed::Char(c) if !c.is_control() => p.text.push(c),
+            Typed::Char(_) => {}
+            Typed::Backspace => {
+                p.text.pop();
+            }
+            Typed::Enter => {
+                let p = self.prompt.take().expect("開着");
+                if p.kind == PromptKind::Open {
+                    let path = expand_home(p.text.trim());
+                    if path.as_os_str().is_empty() {
+                        return;
+                    }
+                    if self.busy.is_some() {
+                        self.say("還有一件在跑，等它跑完", true);
+                        return;
+                    }
+                    let request = crate::jobs::Request::Open {
+                        path,
+                        sampling: self.sampling,
+                    };
+                    self.busy = Some(request.label());
+                    self.request = Some(request);
+                }
+                return;
+            }
+            Typed::Esc => {
+                let p = self.prompt.take().expect("開着");
+                if p.kind == PromptKind::Search {
+                    self.query.clear();
+                    self.drill_scroll = 0;
+                    self.main_scroll = 0;
+                }
+                return;
+            }
+        }
+        if let Some(p) = &self.prompt {
+            if p.kind == PromptKind::Search {
+                self.query = p.text.clone();
+                self.drill_scroll = 0;
+                self.main_scroll = 0;
+            }
+        }
+    }
+
+    /// 在跑的活報一步。
+    pub fn progress(&mut self, step: &str) {
+        if let Some(b) = &mut self.busy {
+            let head = b.split(" · ").next().unwrap_or("").to_string();
+            *b = format!("{head} · {step}");
+        }
+    }
+
+    /// 活跑完了。
+    pub fn finish(&mut self, outcome: crate::jobs::Outcome) {
+        use crate::jobs::Outcome;
+        self.busy = None;
+        match outcome {
+            Outcome::Replace {
+                index,
+                scheme,
+                note,
+            } => {
+                if let Some(slot) = self.schemes.get_mut(index) {
+                    *slot = *scheme;
+                }
+                self.say(note, false);
+            }
+            Outcome::Add { scheme, note } => {
+                self.schemes.push(*scheme);
+                self.shown.push(true);
+                self.select_scheme(self.schemes.len() - 1);
+                self.say(note, false);
+            }
+            Outcome::Failed(e) => self.say(e, true),
+        }
+    }
+
     /// 參考方案輪一格：有連續當量的方案照清單序，最後是「不顯示」。
     fn cycle_reference(&self, forward: bool) -> Option<usize> {
         let mut options: Vec<Option<usize>> = self
@@ -416,12 +722,11 @@ impl App {
             return crate::doc::Doc::default();
         };
         match analysis {
+            Analysis::Table => views::code_table(s, &self.query),
             Analysis::Static => views::static_duplicates(s),
-            Analysis::Dynamic => {
-                views::dynamic_selection(s, self.frequency, self.code == Code::Short)
-            }
+            Analysis::Dynamic => views::dynamic_selection(s),
             Analysis::Candidates => views::maximum_candidates(s),
-            Analysis::Speed => views::speed_equivalent(s, self.frequency, self.code == Code::Short),
+            Analysis::Speed => views::speed_equivalent(s),
             Analysis::ShortCode => views::short_code_efficiency(s),
             Analysis::Heatmap => views::heatmap(s, self.code == Code::Short, self.punctuation),
             Analysis::Continuous => views::continuous(
@@ -431,6 +736,7 @@ impl App {
                     tier: self.tier,
                     reference: self.reference.and_then(|i| self.schemes.get(i)),
                     bins,
+                    sampling: (self.sampling.window, self.sampling.samples),
                 },
             ),
         }
@@ -439,6 +745,38 @@ impl App {
 
 /// 單方案視圖按一下 h/l 橫向捲幾格。
 pub const HSCROLL_STEP: usize = 8;
+
+/// 在 `options` 裏往前／後走一格；`at` 不在裏面時走到它前／後最近的那一個。
+fn step_in(options: &[usize], at: usize, forward: bool) -> usize {
+    match options.iter().position(|&o| o == at) {
+        Some(i) if forward => options[(i + 1) % options.len()],
+        Some(i) => options[(i + options.len() - 1) % options.len()],
+        None if forward => options
+            .iter()
+            .copied()
+            .find(|&o| o > at)
+            .unwrap_or(options[0]),
+        None => options
+            .iter()
+            .rev()
+            .copied()
+            .find(|&o| o < at)
+            .unwrap_or(options[options.len() - 1]),
+    }
+}
+
+/// 開頭的 `~` 換成家目錄。
+fn expand_home(path: &str) -> std::path::PathBuf {
+    if let Some(rest) = path
+        .strip_prefix("~/")
+        .or_else(|| (path == "~").then_some(""))
+    {
+        if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+            return std::path::PathBuf::from(home).join(rest);
+        }
+    }
+    std::path::PathBuf::from(path)
+}
 
 /// `at + delta`，夾在 `0..len` 裏。
 fn clamp_add(at: usize, delta: isize, len: usize) -> usize {

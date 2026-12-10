@@ -4,7 +4,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use yat_core::action::{Action, Panel};
-use yat_core::app::{view_rows, App, View, ViewRow};
+use yat_core::app::{view_rows, App, PromptKind, View, ViewRow};
 use yat_core::doc::Align;
 use yat_core::league::{self, Kind};
 
@@ -140,17 +140,62 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
         View::League(kind) => league_panel(buf, app, rect, kind),
         View::Single(a) => {
             let name = app.selected().map(|s| s.name.clone()).unwrap_or_default();
-            let title = format!("{} — {name}", a.label());
+            let drill = app.drill_doc();
+            let title = match (&drill, app.query.is_empty()) {
+                (Some(_), true) => format!("{} — {name} › 詳情", a.label()),
+                (Some(_), false) => format!("{} — {name} › 詳情 /{}", a.label(), app.query),
+                (None, false) => format!("{} — {name} /{}", a.label(), app.query),
+                (None, true) => format!("{} — {name}", a.label()),
+            };
             let inner = panel(buf, app, rect, Panel::Main, &title, None);
-            let bins = render::bins_for(inner.width as usize);
-            let lines = render::render(&app.doc(a, bins), inner.width as usize);
+            let width = inner.width as usize;
             let h = inner.height as usize;
             app.panel_heights[2] = h;
-            let max_top = lines.len().saturating_sub(h);
-            app.main_scroll = app.main_scroll.min(max_top);
+            let lines = match drill {
+                Some(d) => {
+                    let lines = render::render(&d, width);
+                    app.drill_scroll = app.drill_scroll.min(lines.len().saturating_sub(h));
+                    lines
+                }
+                None => {
+                    let doc = app.doc(a, render::bins_for(width));
+                    let cell = app.cursor_cell(&doc);
+                    if let (Some((r, c)), Some(p)) = (cell, &doc.pick) {
+                        app.cursor = (r, p.columns.iter().position(|&x| x == c).unwrap_or(0));
+                    }
+                    let (lines, spot) = render::render_with(&doc, width, cell);
+                    let max_top = lines.len().saturating_sub(h);
+                    if let Some(sp) = spot {
+                        // 游標那一格留在窗口裏；在第一行時連表頭與上面的說明一起看得到，
+                        // 在最後一行時連下面的註腳一起看得到。
+                        let last = doc.pick_rows().saturating_sub(1);
+                        if app.cursor.0 == 0 && sp.line < h {
+                            app.main_scroll = 0;
+                        } else if app.cursor.0 == last && sp.line >= max_top {
+                            app.main_scroll = max_top;
+                        } else if sp.line < app.main_scroll + 1 {
+                            app.main_scroll = sp.line.saturating_sub(1);
+                        } else if sp.line >= app.main_scroll + h {
+                            app.main_scroll = sp.line + 1 - h;
+                        }
+                        if sp.x1 > app.main_hscroll + width {
+                            app.main_hscroll = sp.x1 - width;
+                        }
+                        if sp.x0 < app.main_hscroll {
+                            app.main_hscroll = sp.x0;
+                        }
+                    }
+                    app.main_scroll = app.main_scroll.min(max_top);
+                    lines
+                }
+            };
+            let top = match app.drill {
+                Some(_) => app.drill_scroll,
+                None => app.main_scroll,
+            };
             // 表比主表寬：h/l 左右捲，夾在最寬那一行以內。
             let widest = lines.iter().map(crate::put::line_width).max().unwrap_or(0);
-            let max_left = widest.saturating_sub(inner.width as usize);
+            let max_left = widest.saturating_sub(width);
             app.main_hscroll = app.main_hscroll.min(max_left);
             let mut foot = Vec::new();
             if max_left > 0 {
@@ -167,8 +212,8 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
             if lines.len() > h {
                 foot.push(format!(
                     "{}-{}/{}",
-                    app.main_scroll + 1,
-                    (app.main_scroll + h).min(lines.len()),
+                    top + 1,
+                    (top + h).min(lines.len()),
                     lines.len()
                 ));
             }
@@ -176,7 +221,7 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> Option<LeagueSeats> {
                 // 再畫一次框，帶上捲動位置。
                 panel(buf, app, rect, Panel::Main, &title, Some(foot.join(" ")));
             }
-            for (i, l) in lines.iter().skip(app.main_scroll).take(h).enumerate() {
+            for (i, l) in lines.iter().skip(top).take(h).enumerate() {
                 let l = crate::put::crop(l, app.main_hscroll);
                 put_line(buf, inner.x, inner.y + i as u16, &l, inner.width);
             }
@@ -446,11 +491,18 @@ fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
     if let Some(n) = a.table_meta("總字符數").and_then(|v| v.as_f64()) {
         table.push(format!("碼表 {} 字", yat_core::format::grouped(n as i64)));
     }
-    if let Some(h) = a.hash() {
-        table.push(format!("哈希 {}", h.chars().take(12).collect::<String>()));
+    if let Some(k) = a.meta("標識符").filter(|k| !k.is_empty()) {
+        table.push(format!("標識符 {k}"));
+    }
+    if let Some(u) = a.meta("創建時間") {
+        table.push(format!("創建 {}", u.chars().take(10).collect::<String>()));
     }
     if let Some(u) = a.meta("更新時間") {
         table.push(format!("更新 {}", u.chars().take(10).collect::<String>()));
+    }
+    // 全長的哈希在「碼表解析」那一頁；這裏地方小，十二位就分得出。
+    if let Some(h) = a.hash() {
+        table.push(format!("哈希 {}", h.chars().take(12).collect::<String>()));
     }
     if !table.is_empty() {
         lines.extend(wrap(&table.join(" · "), theme::dim(), w));
@@ -465,12 +517,33 @@ fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
         };
         lines.extend(wrap(
             &format!(
-                "解析出 {} 字 · 全碼 {} · 簡碼 {}",
+                "解析出 {} 字（{}）· 全碼 {} · 簡碼 {}",
                 yat_core::format::grouped(det.parsed_chars as i64),
+                if det.has_words {
+                    "包含詞語數據"
+                } else {
+                    "僅單字"
+                },
                 dist(&det.code_lengths[0]),
                 dist(&det.code_lengths[1])
             ),
             Style::default(),
+            w,
+        ));
+        if !det.selection_key_conflicts.is_empty() {
+            lines.extend(wrap(
+                &format!(
+                    "選重鍵 {} 同時也是編碼用鍵，實際輸入時會衝突。",
+                    det.selection_key_conflicts.join(" ")
+                ),
+                theme::warn(),
+                w,
+            ));
+        }
+    } else if yat_core::jobs::can_recompute(s) {
+        lines.extend(wrap(
+            "按 c 抓取碼表並重算：碼表解析、重碼詳情、當量分佈等要碼表的詳情就都有了。",
+            theme::dim(),
             w,
         ));
     }
@@ -478,6 +551,11 @@ fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
         if let Some(u) = a.meta(k).filter(|u| !u.is_empty()) {
             lines.extend(wrap(&format!("{k}：{u}"), theme::dim(), w));
         }
+    }
+    let links =
+        yat_core::league::as_str_list(a.raw.get("元數據").and_then(|m| m.get("相關資源鏈接")));
+    for u in links.iter().filter(|u| !u.is_empty()) {
+        lines.extend(wrap(&format!("相關資源：{u}"), theme::dim(), w));
     }
     let h = inner.height as usize;
     app.panel_heights[3] = h;
@@ -497,10 +575,52 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
     if rect.height == 0 {
         return;
     }
+    // 輸入框、在跑的活、剛發生的事，依次蓋過按鍵提示。
+    if let Some(p) = &app.prompt {
+        let label = match p.kind {
+            PromptKind::Search => "搜索：",
+            PromptKind::Open => "打開（方案 .json 或碼表 .txt .tsv .csv .yaml）：",
+        };
+        let line: Line = vec![
+            Span::new(label, theme::key()),
+            Span::raw(p.text.clone()),
+            Span::new("▏", theme::key()),
+            Span::new("  Enter 確定  Esc 取消", theme::dim()),
+        ];
+        put_line(buf, rect.x, rect.y, &line, rect.width);
+        return;
+    }
+    if let Some(b) = &app.busy {
+        let line: Line = vec![
+            Span::new("… ", theme::key()),
+            Span::new(b.clone(), theme::heading()),
+        ];
+        put_line(buf, rect.x, rect.y, &line, rect.width);
+        return;
+    }
+    if let Some(m) = &app.message {
+        let style = if m.error {
+            theme::warn()
+        } else {
+            theme::heading()
+        };
+        put_line(
+            buf,
+            rect.x,
+            rect.y,
+            &vec![Span::new(m.text.clone(), style)],
+            rect.width,
+        );
+        return;
+    }
     let mut hints: Vec<Action> = vec![Action::Focus(Panel::Schemes)];
     if app.focus == Panel::Schemes {
         hints.extend([Action::ToggleShown, Action::ToggleAll]);
     }
+    let table = app.selected().is_some_and(|s| s.details.is_some());
+    let recompute = app
+        .selected()
+        .is_some_and(|s| yat_core::jobs::can_recompute(s) && s.details.is_none());
     match app.view() {
         View::League(kind) => {
             hints.extend([Action::Down, Action::Right, Action::Sort]);
@@ -511,24 +631,41 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
                 hints.push(Action::ToggleCode);
             }
         }
+        View::Single(_) if app.drill.is_some() => {
+            hints.extend([Action::Down, Action::Search]);
+            if app.drill_doc().is_some_and(|d| d.copy.is_some()) {
+                hints.push(Action::Copy);
+            }
+            hints.push(Action::Back);
+        }
         View::Single(a) => {
             hints.push(Action::Down);
+            let pick = app.doc(a, 40).pick;
+            if pick.as_ref().is_some_and(|p| p.columns.len() > 1) {
+                hints.push(Action::Right);
+            }
+            if pick.is_some() {
+                hints.push(Action::Enter);
+            }
             match a {
+                yat_core::app::Analysis::Table if table => hints.push(Action::Search),
                 yat_core::app::Analysis::Heatmap => {
                     hints.extend([Action::ToggleCode, Action::TogglePunctuation])
                 }
-                yat_core::app::Analysis::Continuous => hints.extend([
-                    Action::NextFrequency,
-                    Action::NextTier,
-                    Action::NextReference,
-                ]),
-                // 現算的方案在這兩頁多一張要碼表纔有的詳情，跟着字頻與全碼／簡碼走。
-                yat_core::app::Analysis::Dynamic | yat_core::app::Analysis::Speed
-                    if app.selected().is_some_and(|s| s.details.is_some()) =>
-                {
-                    hints.extend([Action::NextFrequency, Action::ToggleCode])
+                yat_core::app::Analysis::Continuous => {
+                    hints.extend([
+                        Action::NextFrequency,
+                        Action::NextTier,
+                        Action::NextReference,
+                    ]);
+                    if app.selected().is_some_and(yat_core::jobs::can_recompute) {
+                        hints.extend([Action::NextWindow, Action::NextSamples, Action::Recompute]);
+                    }
                 }
                 _ => {}
+            }
+            if recompute && a != yat_core::app::Analysis::Continuous {
+                hints.push(Action::Recompute);
             }
         }
     }
@@ -537,7 +674,10 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
     for a in hints {
         let keys = match a {
             Action::Focus(_) => "1-4".to_string(),
-            _ => keys_of(a).split('/').next().unwrap_or("").to_string(),
+            _ => crate::keys::key_labels(a)
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
         };
         let what = match a {
             Action::Focus(_) => "換欄",
@@ -551,6 +691,13 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
             Action::ToggleAll => "全選",
             Action::NextTier => "檔位",
             Action::NextReference => "參考",
+            Action::NextWindow => "窗口",
+            Action::NextSamples => "樣本",
+            Action::Recompute => "重算",
+            Action::Enter => "詳情",
+            Action::Search => "搜索",
+            Action::Copy => "複製",
+            Action::Back => "返回",
             Action::Help => "幫助",
             Action::Quit => "退出",
             _ => "",
@@ -561,6 +708,8 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
             Action::NextTier => "[/]".to_string(),
             Action::NextFrequency => "f/F".to_string(),
             Action::NextReference => "r/R".to_string(),
+            Action::NextWindow => "w/W".to_string(),
+            Action::NextSamples => "n/N".to_string(),
             _ => keys,
         };
         line.push(Span::new(keys, theme::key()));

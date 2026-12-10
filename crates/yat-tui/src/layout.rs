@@ -24,8 +24,8 @@ pub struct LeagueSeats {
     pub columns: Vec<(u16, u16, usize)>,
 }
 
-/// 指標欄要的高度：16 行內容加上下兩條邊。
-pub const VIEWS_HEIGHT: u16 = 18;
+/// 指標欄要的高度：17 行內容加上下兩條邊。
+pub const VIEWS_HEIGHT: u16 = 19;
 
 pub fn seats(area: Rect) -> Seats {
     let status = Rect::new(

@@ -69,6 +69,8 @@ pub struct ContinuousChoice<'a> {
     pub reference: Option<&'a Scheme>,
     /// 直方圖幾箱（網站是 56，窄屏少一點）。
     pub bins: usize,
+    /// 重算時要用的（窗口, 抽樣次數）。
+    pub sampling: (usize, usize),
 }
 
 struct Stat<'a>(&'a Value);
@@ -209,6 +211,41 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         chosen: Some(0),
         keys: "r/R".into(),
     });
+    // 有碼表（或抓得到碼表）的方案：網站那兩個下拉與「計算連續文本當量」鈕。
+    if crate::jobs::can_recompute(s) {
+        let (w, n) = ch.sampling;
+        let mut windows: Vec<usize> = crate::app::WINDOWS.to_vec();
+        let mut samples: Vec<usize> = crate::app::SAMPLES.to_vec();
+        for (list, v) in [(&mut windows, w), (&mut samples, n)] {
+            if !list.contains(&v) {
+                list.push(v);
+                list.sort_unstable();
+            }
+        }
+        d.push(Block::Choice {
+            label: "窗口".into(),
+            options: windows.iter().map(|x| format!("{x} 字")).collect(),
+            chosen: windows.iter().position(|&x| x == w),
+            keys: "w/W".into(),
+        });
+        d.push(Block::Choice {
+            label: "樣本".into(),
+            options: samples.iter().map(|x| grouped(*x as i64)).collect(),
+            chosen: samples.iter().position(|&x| x == n),
+            keys: "n/N".into(),
+        });
+        let stored = crate::jobs::stored_sampling(s);
+        if stored != Some((w, n)) {
+            d.warn(format!(
+                "現在顯示的是 {} 的結果；按 c 按 {w} 字窗口、{} 次抽樣重算。",
+                match stored {
+                    Some((sw, sn)) => format!("{sw} 字窗口、{} 次抽樣", grouped(sn as i64)),
+                    None => "存檔".into(),
+                },
+                grouped(n as i64)
+            ));
+        }
+    }
     if reference.is_some() && cur_tiers.is_some() && ref_tiers.is_none() {
         d.warn("參考方案還没有簡碼分檔，暫按全部簡碼比較");
     }
@@ -425,8 +462,21 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
             grouped(u as i64)
         ));
     }
+    // 網站：任一口徑的碼對覆蓋率不到 99.99% 時寫出來。
+    let coverage: Vec<f64> = ["全碼加選重", "全部簡碼加選重"]
+        .iter()
+        .filter_map(|k| num(get(cur, &["統計", k, "碼對覆蓋率"])))
+        .collect();
+    if coverage.iter().any(|c| *c < 0.9999) {
+        let list: Vec<String> = coverage.iter().map(|c| percent(*c, 2)).collect();
+        foot.push_str(&format!(
+            " 碼對覆蓋率 {}，未覆蓋的碼對（多爲選重鍵數字）不計入平均。",
+            list.join(" / ")
+        ));
+    }
     d.dim(foot);
     d.dim("90% VaR 是右側 90% 分位數：只有一成的文本比它更慢。90% CVaR 是這一成最慢文本的平均當量，圖中紅色區域即這批樣本。");
+    d.dim("簡碼圖按所選字頻把有效簡碼排成 top N（字頻 × 節省的碼長）。選中的字走簡碼，其餘走全碼。數字檔只有在當前方案和參考方案都有不少於該檔的簡碼時才出現；選「全部」時兩邊各自用上自己的全部有效簡碼，個數可以不同。");
     d
 }
 

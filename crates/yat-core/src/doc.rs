@@ -122,9 +122,22 @@ pub enum Block {
     Blank,
 }
 
+/// 文檔裏可以點的那張表：游標走它的資料行，在 `columns` 這幾列之間左右移。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pick {
+    /// `blocks` 裏那張表的下標。
+    pub block: usize,
+    /// 游標能停的列（表的列下標）。
+    pub columns: Vec<usize>,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Doc {
     pub blocks: Vec<Block>,
+    /// 有一張表可以點（按 Enter 看那一格的詳情）。
+    pub pick: Option<Pick>,
+    /// 彈出的清單：按 `y` 複製的那一段字。
+    pub copy: Option<String>,
 }
 
 impl Doc {
@@ -145,5 +158,33 @@ impl Doc {
     }
     pub fn push(&mut self, b: Block) {
         self.blocks.push(b);
+    }
+    /// 放一張可以點的表。
+    pub fn push_pick(&mut self, t: Table, columns: Vec<usize>) {
+        self.pick = Some(Pick {
+            block: self.blocks.len(),
+            columns,
+        });
+        self.blocks.push(Block::Table(t));
+    }
+    /// 可以點的那張表有幾行。
+    pub fn pick_rows(&self) -> usize {
+        match self.pick.as_ref().and_then(|p| self.blocks.get(p.block)) {
+            Some(Block::Table(t)) => t.rows.len(),
+            _ => 0,
+        }
+    }
+    /// 只留任一格含 `query` 的表行（大小寫不分）。說明文字照舊。
+    pub fn filter(&mut self, query: &str) {
+        let q = query.to_lowercase();
+        if q.is_empty() {
+            return;
+        }
+        for b in &mut self.blocks {
+            if let Block::Table(t) = b {
+                t.rows
+                    .retain(|r| r.iter().any(|c| c.text.to_lowercase().contains(&q)));
+            }
+        }
     }
 }

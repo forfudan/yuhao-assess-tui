@@ -108,30 +108,100 @@ pub fn short_code_efficiency(s: &Scheme) -> Doc {
         }
         out.push(row);
     }
-    d.push(Block::Table(Table { columns, rows: out }));
+    d.push_pick(Table { columns, rows: out }, vec![1, 2, 3, 4, 5]);
     d.blank();
     if omitted {
         d.warn("注意：繼續出簡不再降低碼長（部分行已省略顯示）");
     }
+    d.dim(format!("當前方案：{}", s.name));
+    d.dim("Enter 看游標那一格新增的簡碼字（效率排名在上一行與這一行之間的字），y 複製。");
     d.dim("本模塊使用前 N 個（最大爲 2000 個）最有效率的簡碼時的平均碼長");
     d.dim("簡碼字的效率取決於漢字字頻 × 節約碼長");
     d.dim("僅考慮簡碼長度小於全碼長度且小於最大碼長的漢字，實際簡碼數量可能小於 N");
-    // 網站點數字看得到的那一份：按效率排好的簡碼字。
-    if let Some(sec) = s.archive.result("簡碼效率分析") {
-        d.blank();
-        d.heading("按效率排名的簡碼字");
-        for f in FREQUENCIES {
-            let chars = sec
-                .get(format!("{f}字頻下之簡碼效率").as_str())
-                .and_then(|v| v.get("完整字符字符串"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let n = chars.chars().count();
-            d.text(format!(
-                "{f}字頻（{n} 個）：{}",
-                if n == 0 { "無" } else { chars }
-            ));
+    d
+}
+
+/// 點簡碼效率表的一格：效率排名在上一行的 N 與這一行的 N 之間的簡碼字
+/// （`ShortCodeEfficiencyPage.tsx` 的 `顯示詳情模態框`）。
+pub fn short_code_drill(s: &Scheme, row: usize, col: usize) -> Option<Doc> {
+    let (rows, _) = short_code_rows(s)?;
+    let r = rows.get(row)?;
+    let fi = col.checked_sub(1).filter(|&i| i < 5)?;
+    let f = FREQUENCIES[fi];
+    let ranked: Vec<char> = s
+        .archive
+        .result("簡碼效率分析")?
+        .get(format!("{f}字頻下之簡碼效率").as_str())?
+        .get("完整字符字符串")?
+        .as_str()?
+        .chars()
+        .collect();
+    let prev = row.checked_sub(1).map(|j| rows[j].n as usize).unwrap_or(0);
+    let (from, to) = (prev.min(ranked.len()), (r.n as usize).min(ranked.len()));
+    let mut d = Doc::default();
+    if from >= to {
+        d.heading(format!("{f}字頻 · 無簡碼字"));
+        return Some(d);
+    }
+    d.heading(match prev {
+        0 => format!("{f}字頻 · 簡碼效率排名 1 到 {} 的簡碼字", r.n),
+        p => format!("{f}字頻 · 效率排名 {} 到 {} 的簡碼字", p + 1, r.n),
+    });
+    let chars: String = ranked[from..to].iter().collect();
+    d.text(chars.clone());
+    d.dim(format!(
+        "共 {} 字。y 複製這些字，/ 搜索，Esc 返回。",
+        to - from
+    ));
+    d.blank();
+    match s.details.as_ref().and_then(|det| det.short_ranks.get(fi)) {
+        Some(ranks) => {
+            let rows = (from..to)
+                .map(|i| {
+                    let c = ranked[i].to_string();
+                    let info = ranks.get(i).filter(|x| x.character == c);
+                    vec![
+                        Cell::new((i + 1).to_string()),
+                        Cell::new(c),
+                        Cell::new(info.map(|x| x.short.clone()).unwrap_or_default()),
+                        Cell::new(info.map(|x| x.full.clone()).unwrap_or_default()),
+                        Cell::new(match info {
+                            Some(x) => format!("-{}", to_fixed(x.saved, 4)),
+                            None => String::new(),
+                        }),
+                    ]
+                })
+                .collect();
+            d.push(Block::Table(Table {
+                columns: vec![
+                    right("排名"),
+                    left("漢字"),
+                    left("簡碼"),
+                    left("全碼"),
+                    right("簡碼效率"),
+                ],
+                rows,
+            }));
+        }
+        // 沒有碼表：排名與字照列（存檔就有），編碼與效率要碼表。
+        None => {
+            let rows = (from..to)
+                .map(|i| {
+                    vec![
+                        Cell::new((i + 1).to_string()),
+                        Cell::new(ranked[i].to_string()),
+                    ]
+                })
+                .collect();
+            d.push(Block::Table(Table {
+                columns: vec![right("排名"), left("漢字")],
+                rows,
+            }));
         }
     }
-    d
+    if s.details.is_none() {
+        needs_table(&mut d, s);
+    }
+    d.copy = Some(chars);
+    Some(d)
 }

@@ -67,7 +67,30 @@ mod capped_tests {
     }
 }
 
+/// 主表裏游標那一格的詳情清單（網站點數值彈出的那一張）。這一項沒有就是 `None`。
+pub fn drill(s: &Scheme, a: crate::app::Analysis, row: usize, col: usize) -> Option<Doc> {
+    use crate::app::Analysis;
+    match a {
+        Analysis::Dynamic => dynamic_drill(s, row, col),
+        Analysis::Candidates => candidates_drill(s, row),
+        Analysis::Speed => speed_drill(s, row, col),
+        Analysis::ShortCode => short_code_drill(s, row, col),
+        _ => None,
+    }
+}
+
+/// 要碼表纔算得出的那一張，而這個方案還沒有碼表：說怎麼取。
+pub fn needs_table(d: &mut Doc, s: &Scheme) {
+    d.blank();
+    if crate::jobs::can_recompute(s) {
+        d.warn("這一張要碼表纔算得出。按 c 抓取碼表並重算（只在記憶體裏，不寫任何檔）。");
+    } else {
+        d.warn("這一張要碼表纔算得出，而這個方案沒有碼表下載鏈接：在命令行給它的碼表重算。");
+    }
+}
+
 mod candidates;
+mod code_table;
 mod continuous;
 mod dynamic;
 mod heatmap;
@@ -75,6 +98,7 @@ mod short_code;
 mod speed;
 mod static_dup;
 pub use candidates::*;
+pub use code_table::*;
 pub use continuous::*;
 pub use dynamic::*;
 pub use heatmap::*;

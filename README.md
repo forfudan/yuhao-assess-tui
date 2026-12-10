@@ -16,10 +16,21 @@ yat --shot=120x40                     # 不開終端，畫一幀印出來
 碼表的方案配置與網站 CLI 同形（元數據、方案參數、碼表元數據），也可以放在碼表旁邊同名的
 `.jsonc`。`--window`、`--samples` 改連續當量的窗口長度與抽樣次數（默認 100 字、20 000 次，
 與存檔可比）。算法是 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics) 那一份，與網站逐位相同；
-算一個方案約一秒。重算的結果只在這一次打開裏，不寫回任何檔。現算的方案在動態選重、候選個數、
-速度當量三頁多一節網站要碼表纔看得到的詳情（要選重的字、最擠的編碼、當量分佈與例字）。
+算一個方案約一秒。重算的結果只在這一次打開裏，不寫回任何檔。
 
-方案欄裏按 `空格` 把一個方案移出或放回聯賽表，`a` 全選或只留這一個（網站的「選擇對比方案」）。
+在界面裏：
+
+- **單方案各頁的表可以點**：`hjkl` 移游標，`Enter` 打開那一格的詳情（網站點數值彈出的那一張：
+  要選重的全部字、每個編碼上的字、當量分佈與例字、按效率排名的簡碼字），`/` 搜索，`y` 複製
+  簡碼字，`Esc` 返回。
+- **`c` 重算選中的方案**：內置方案按存檔裏的「碼表下載鏈接」抓碼表（網站的「抓取」鈕），只留在
+  記憶體裏。與存檔是同一張就只補上要碼表的詳情，存檔的數一個不動；不是同一張（存檔舊了）就另算
+  一行「（重算）」擺在旁邊。本地碼表按 `c` 重讀碼表與配置，改了配置按一下就重算。
+- **「碼表解析」**：碼表裏每個字的全碼、簡碼與帶選重的編碼，可搜索；還有分隔符、哈希、碼長分佈、
+  選重鍵與編碼用鍵的衝突。
+- **連續當量**：`w`／`n` 換窗口長度與抽樣次數，`c` 按新的參數重算。
+- **`o` 打開**另一份方案存檔或碼表，不必重開。
+- 方案欄裏按 `空格` 把一個方案移出或放回聯賽表，`a` 全選或只留這一個（網站的「選擇對比方案」）。
 
 ## 安裝
 
@@ -50,18 +61,18 @@ scripts/build.sh
 │  蒼頡檢字法 ‡        │┃ 光華             1.319         1.326         1.326         1.323         ┃
 │  五筆86              │┃ 倉頡五代 ‡       1.340         1.340         1.340         1.343         ┃
 │  五筆98              │┃ 蒼頡檢字法 ‡     1.348         1.348         1.349         1.349         ┃
-│  五筆06              │┃ 五筆86           1.363         1.359         1.358         1.350         ┃
-└─────────────────1/28─┘┃ 五筆98           1.367         1.364         1.357         1.355         ┃
-┌[2]指標───────────────┐┃ 五筆06           1.373         1.378         1.377         1.365         ┃
-│對比全部方案          │┃ 鄭碼             1.364         1.357         1.344         1.333         ┃
-│  靜態重碼字數        │┃ 徐碼             1.390         1.371         1.362         1.352         ┃
-│  靜態選重個數        │┃ 張碼             1.393         1.376         1.350         1.350         ┃
-│  頻率降序動重        │┃ 真碼             1.347         1.345         1.345         1.345         ┃
-│  原始碼表動重        │┃ 五筆986          1.335         1.335         1.335         1.335         ┃
-│  候選數              │┃ 虎碼             1.303         1.299         1.296         1.300         ┃
-│> 速度當量            │┃                                                                          ┃
-│  簡碼效率            │┃† 出簡不出全 ‡ 選重編碼化：重碼算法不可直接比較，排序時置於末尾。缺字：缺 ┃
-│單個方案              │┃字超過字集 1%。                                                           ┃
+└─────────────────1/28─┘┃ 五筆86           1.363         1.359         1.358         1.350         ┃
+┌[2]指標───────────────┐┃ 五筆98           1.367         1.364         1.357         1.355         ┃
+│對比全部方案          │┃ 五筆06           1.373         1.378         1.377         1.365         ┃
+│  靜態重碼字數        │┃ 鄭碼             1.364         1.357         1.344         1.333         ┃
+│  靜態選重個數        │┃ 徐碼             1.390         1.371         1.362         1.352         ┃
+│  頻率降序動重        │┃ 張碼             1.393         1.376         1.350         1.350         ┃
+│  原始碼表動重        │┃ 真碼             1.347         1.345         1.345         1.345         ┃
+│  候選數              │┃ 五筆986          1.335         1.335         1.335         1.335         ┃
+│> 速度當量            │┃ 虎碼             1.303         1.299         1.296         1.300         ┃
+│  簡碼效率            │┃                                                                          ┃
+│單個方案              │┃† 出簡不出全 ‡ 選重編碼化：重碼算法不可直接比較，排序時置於末尾。缺字：缺 ┃
+│  碼表解析            │┃字超過字集 1%。                                                           ┃
 │  靜態重碼            │┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━1/28━┛
 │  動態選重            │┌[4]詳情───────────────────────────────────────────────────────────────────┐
 │  候選個數            ││知乎簡體字頻：全碼當量 1.2764 · 一級簡碼當量 1.2764 · 二級簡碼當量 1.2764 │
@@ -69,7 +80,7 @@ scripts/build.sh
 │  連續當量            ││                                                                          │
 │  簡碼效率            ││靈明 · 宇浩系列 · v3.11.0 · 朱宇浩                                        │
 │  鍵位熱力            ││四碼限長前綴碼 · 標籤：形碼、前綴碼、四碼限長                             │
-└──────────────────────┘└────────────────────────────────────────────────────────────────────1-5/9─┘
+└──────────────────────┘└───────────────────────────────────────────────────────────────────1-5/11─┘
 1-4 換欄  j/k 上下  h/l 換列  s 排序  f/F 字頻  ? 幫助  q 退出
 ```
 <!-- shot:end -->
@@ -93,8 +104,8 @@ scripts/build.sh
 | `C-u` `PgUp` | 上翻半頁 |
 | `g` `Home` | 到頂 |
 | `G` `End` | 到底 |
-| `Enter` | 進主表 |
-| `Esc` | 回側欄／關幫助 |
+| `Enter` | 進主表／打開游標那一格的詳情 |
+| `Esc` | 關詳情／清搜索／回側欄 |
 | `f` | 下一份字頻 |
 | `F` | 上一份字頻 |
 | `t` | 全碼／簡碼（出簡） |
@@ -106,15 +117,23 @@ scripts/build.sh
 | `R` | 連續當量：上一個參考方案 |
 | `]` | 連續當量：下一個簡碼檔位 |
 | `[` | 連續當量：上一個簡碼檔位 |
+| `c` | 重算選中的方案（抓碼表，或重讀本地碼表與配置） |
+| `/` | 搜索彈出的清單或碼表 |
+| `o` | 打開方案存檔或碼表 |
+| `w` | 連續當量：下一個窗口長度 |
+| `W` | 連續當量：上一個窗口長度 |
+| `n` | 連續當量：下一個抽樣次數 |
+| `N` | 連續當量：上一個抽樣次數 |
+| `y` | 複製彈出清單裏的字 |
 | `?` | 幫助 |
 | `q` `C-c` | 退出 |
 <!-- keys:end -->
 
 ## 數據
 
-二進制自帶網站的方案存檔（`data/`），壓縮後打進去，不聯網。終端版只讀存檔、不重算，
-所以數字與網站逐字相同；它也從不寫回存檔。重算碼表要的字頻、字集、當量表與語料也一併帶着，
-碼表本身不帶。
+二進制自帶網站的方案存檔（`data/`），壓縮後打進去；比較方案不聯網，數字與網站逐字相同，
+也從不寫回存檔。重算碼表要的字頻、字集、當量表與語料也一併帶着，碼表本身不帶：要碼表時按 `c`
+照存檔裏的「碼表下載鏈接」抓（與網站同一處），只留在記憶體裏，不寫任何檔。
 
 更新存檔：`scripts/sync-data.sh`（從旁邊的 `yuhao-assess` 倉照抄）。
 
@@ -157,12 +176,25 @@ yat --shot=120x40         # draw one frame to stdout, no terminal needed
 A code table's scheme config has the website CLI's shape (`--scheme-template` prints one) and may
 also sit beside the table under the same name. The algorithms are
 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics), bit-identical to the website; a scheme
-takes about a second. Results live only in that session and are never written back. Recomputed
-schemes also get the details the website needs a code table for: characters that need selection,
-the most crowded codes, the equivalence distribution and example characters.
+takes about a second. Results live only in that session and are never written back.
 
-In the scheme panel, `Space` takes a scheme out of the league table or puts it back, and `a`
-selects all or only the current one. `NO_COLOR` turns colours off.
+Inside the app:
+
+- **Tables on the single-scheme pages are clickable**: move with `hjkl`, `Enter` opens the cell's
+  details (the website's pop-ups: every character that needs selection, the characters on each
+  code, equivalence distributions and examples, short-code characters ranked by efficiency), `/`
+  searches, `y` copies the short-code characters, `Esc` goes back.
+- **`c` recomputes the selected scheme.** For a built-in scheme it downloads the code table from
+  the archive's download link (the website's fetch button) and keeps it in memory. If it is the
+  same table as the archive, only the table-only details are added and no number changes; if the
+  archive is out of date, a second row marked as recomputed appears beside it. A local code table
+  is re-read together with its config.
+- **Code table (碼表解析)**: every character's full, short and selection-key codes, searchable,
+  plus separator, hash, code-length distribution and selection-key conflicts.
+- **Continuous equivalent**: `w` and `n` change the window and sample count; `c` recomputes.
+- **`o` opens** another scheme archive or code table without restarting.
+- In the scheme panel, `Space` takes a scheme out of the league table or puts it back, and `a`
+  selects all or only the current one. `NO_COLOR` turns colours off.
 
 Press `1`–`4` to switch panels, `hjkl` to move, `s` to sort the column under the cursor, `f` to
 change the frequency source, `t` for full/short codes and `?` for every key.
@@ -172,8 +204,10 @@ From source (needs `yuhao-metrics` beside this repo): `scripts/build.sh`, which 
 binary and links `~/.local/bin/yuhao-assess-tui` and `~/.local/bin/yat` to it.
 
 **Data.** The binary carries the website's result archives (`data/`, the assessment JSON files
-only, no code tables), compressed. It reads them and never recomputes or writes them, so every
-number matches the website. Refresh them with `scripts/sync-data.sh`.
+only, no code tables), compressed. Comparing schemes needs no network, every number matches the
+website, and the archives are never written. Code tables are downloaded on demand (`c`) from the
+same links the website uses and kept in memory only. Refresh the archives with
+`scripts/sync-data.sh`.
 
 **Width.** Private-use characters (字根) are always drawn two cells wide. For East Asian Ambiguous
 characters (`— † ‡ ↑` and box drawing) it asks the terminal once at start-up; `--ambiguous=wide`

@@ -3,7 +3,7 @@
 mod common;
 
 fn shot_of(app: &mut yat_core::app::App, keys: &str, w: u16, h: u16) -> String {
-    yat_tui::offscreen::shot(app, &yat_tui::keys::parse(keys).unwrap(), w, h)
+    yat_tui::offscreen::shot(app, &yat_tui::keys::parse(keys).unwrap(), w, h, None)
 }
 
 #[test]
