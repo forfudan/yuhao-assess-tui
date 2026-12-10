@@ -400,3 +400,81 @@ fn the_reference_can_be_picked_by_name() {
     app.type_key(Typed::Enter);
     assert_eq!(app.reference, None, "空的是不顯示");
 }
+
+fn view_row(a: yat_core::app::Analysis) -> usize {
+    yat_core::app::view_rows()
+        .iter()
+        .position(|r| *r == yat_core::app::ViewRow::Item(yat_core::app::View::Single(a)))
+        .unwrap()
+}
+
+#[test]
+fn an_open_edit_prompt_keeps_its_scheme_and_edits_wait_for_running_jobs() {
+    let mut app = App::new(vec![toy_scheme(), toy_scheme()]);
+    app.select_view_row(view_row(yat_core::app::Analysis::Settings));
+    app.focus = yat_core::action::Panel::Main;
+    let name = yat_core::views::FIELDS
+        .iter()
+        .position(|f| f.1 == "方案名")
+        .unwrap();
+    app.cursor = (name, 0);
+    app.apply(yat_core::action::Action::Enter);
+    let copy = app.scheme;
+    // 輸入框開着時選中的方案換了（像背景的活加了一行）：改的仍是那一份複製。
+    app.select_scheme(0);
+    for c in "新".chars() {
+        app.type_key(Typed::Char(c));
+    }
+    app.type_key(Typed::Enter);
+    assert!(app.schemes[copy].name.ends_with('新'));
+    assert_eq!(app.schemes[0].name, "玩具");
+    // 跑着重算時不讓改。
+    app.select_scheme(copy);
+    app.apply(yat_core::action::Action::Recompute);
+    assert!(app.busy.is_some());
+    app.cursor = (name, 0);
+    app.apply(yat_core::action::Action::Enter);
+    assert!(app.prompt.is_none() && app.message.as_ref().unwrap().error);
+    // 同一個內置方案再改一次：改的是已有的那一份，不多一行。
+    app.finish(Outcome::Failed("x".into()));
+    let rows = app.schemes.len();
+    app.select_scheme(0);
+    app.apply(yat_core::action::Action::Enter);
+    app.type_key(Typed::Esc);
+    assert_eq!(app.schemes.len(), rows);
+    assert_eq!(app.scheme, copy);
+}
+
+#[test]
+fn recomputing_the_same_new_table_twice_keeps_one_row() {
+    const NEW: &str = "的\td\n的\tdeee\n一\ty\n一\tyyyy\n是\ts\n是\tsfgh\n";
+    let mut app = App::new(vec![toy_scheme()]);
+    for _ in 0..2 {
+        app.select_scheme(0);
+        app.finish(recompute(&env(NEW), toy_scheme(), small()));
+    }
+    assert_eq!(app.schemes.len(), 2);
+    assert_eq!(app.scheme, 1);
+}
+
+#[test]
+fn a_drill_closes_when_the_next_scheme_has_no_such_cell_and_the_bin_resets() {
+    let mut bare = toy_scheme();
+    bare.archive.raw["測評結果"]
+        .as_object_mut()
+        .unwrap()
+        .remove("簡碼效率分析");
+    let mut app = App::new(vec![toy_scheme(), bare]);
+    app.select_view_row(view_row(yat_core::app::Analysis::ShortCode));
+    app.focus = yat_core::action::Panel::Main;
+    app.cursor = (1, 0);
+    app.apply(yat_core::action::Action::Enter);
+    assert!(app.drill.is_some());
+    app.select_scheme(1);
+    assert!(app.drill.is_none(), "沒有簡碼效率的方案：詳情關掉");
+    app.select_view_row(view_row(yat_core::app::Analysis::Continuous));
+    app.apply(yat_core::action::Action::Right);
+    assert!(app.bin.is_some());
+    app.select_view_row(view_row(yat_core::app::Analysis::Static));
+    assert!(app.bin.is_none());
+}

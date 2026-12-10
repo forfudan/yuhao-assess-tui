@@ -143,9 +143,9 @@ pub fn short_code_drill(s: &Scheme, row: usize, col: usize) -> Option<Doc> {
         d.heading(format!("{f}字頻 · 無簡碼字"));
         return Some(d);
     }
-    d.heading(match prev {
-        0 => format!("{f}字頻 · 簡碼效率排名 1 到 {} 的簡碼字", r.n),
-        p => format!("{f}字頻 · 效率排名 {} 到 {} 的簡碼字", p + 1, r.n),
+    d.heading(match from {
+        0 => format!("{f}字頻 · 簡碼效率排名 1 到 {to} 的簡碼字"),
+        p => format!("{f}字頻 · 效率排名 {} 到 {to} 的簡碼字", p + 1),
     });
     let chars: String = ranked[from..to].iter().collect();
     d.text(chars.clone());

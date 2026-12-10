@@ -121,12 +121,17 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
         ureq::Error::Status(code, _) => format!("伺服器回 {code}"),
         ureq::Error::Transport(t) => t.to_string(),
     })?;
+    const LIMIT: u64 = 64 << 20;
     let mut bytes = Vec::new();
     response
         .into_reader()
-        .take(64 << 20)
+        .take(LIMIT + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
+    // 截斷的碼表解析得出一部分、雜湊又對不上，會冒出一行錯的「重算」：寧可報錯。
+    if bytes.len() as u64 > LIMIT {
+        return Err("檔超過 64 MB，不像碼表".into());
+    }
     Ok(bytes)
 }
 
@@ -148,7 +153,7 @@ fn main() -> ExitCode {
     if !any_table && args.scheme.is_some() {
         eprintln!("yuhao-assess-tui: --scheme 只對碼表有用，這一次沒有碼表，略過。");
     }
-    let mut env = yat_core::jobs::Env::new(Box::new(fetch.clone()), Box::new(download));
+    let env = yat_core::jobs::Env::new(Box::new(fetch.clone()), Box::new(download));
     let mut schemes = Vec::new();
     for f in &args.files {
         let loaded = if yat_core::load::is_code_table(f) {
@@ -184,9 +189,6 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         }
-    }
-    if let Ok(i) = env.inputs() {
-        env = env.with_inputs(i);
     }
     let builtin = yat_core::load::builtin(fetch);
     match builtin {

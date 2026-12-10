@@ -66,3 +66,42 @@ fn clicking_a_single_view_cell_selects_it_and_a_second_click_opens_it() {
     click(&mut app, &seats);
     assert_eq!(app.drill, Some((r, c)), "再點一下打開");
 }
+
+#[test]
+fn wide_pick_tables_still_scroll_sideways_past_the_last_pick_column() {
+    let mut app = common::app();
+    let row = yat_core::app::view_rows()
+        .iter()
+        .position(|r| {
+            *r == yat_core::app::ViewRow::Item(yat_core::app::View::Single(
+                yat_core::app::Analysis::Dynamic,
+            ))
+        })
+        .unwrap();
+    app.select_view_row(row);
+    app.focus = yat_core::action::Panel::Main;
+    let mut buf = Buffer::empty(Rect::new(0, 0, 90, 30));
+    yat_tui::draw::draw(&mut buf, &mut app);
+    // 動態選重可點兩列（全碼、出簡）：l 到出簡，再 l 兩下是捲表，説明那一列捲進來。
+    for _ in 0..3 {
+        app.apply(yat_core::action::Action::Right);
+        yat_tui::draw::draw(&mut buf, &mut app);
+    }
+    assert_eq!(app.cursor.1, 1);
+    assert!(app.main_hscroll > 0, "畫完沒被拉回去");
+    // 輸入框開着時點擊不動狀態。
+    app.prompt = Some(yat_core::app::Prompt {
+        kind: yat_core::app::PromptKind::Search,
+        text: String::new(),
+    });
+    let seats = yat_tui::draw::draw(&mut buf, &mut app);
+    let before = app.scheme;
+    yat_tui::run::mouse(
+        &mut app,
+        &seats,
+        MouseEventKind::Down(MouseButton::Left),
+        seats.schemes.x + 2,
+        seats.schemes.y + 3,
+    );
+    assert_eq!(app.scheme, before);
+}

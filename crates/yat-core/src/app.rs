@@ -84,8 +84,9 @@ pub enum PromptKind {
     Search,
     /// 打開一個檔：方案存檔或碼表的路徑。
     Open,
-    /// 改「方案設置」的第幾欄。
-    Edit(usize),
+    /// 改「方案設置」的第幾欄（欄, 要改的方案下標）。方案記下來：輸入框開着時
+    /// 選中的方案可能變（背景的活跑完加了一行），改的仍是打開輸入框時那一份。
+    Edit(usize, usize),
     /// 連續當量：按名字找參考方案（網站那個可搜索的下拉）。
     Reference,
 }
@@ -170,6 +171,8 @@ pub struct App {
     pub bin: Option<usize>,
     /// 碼表解析：看原檔而不是解析結果。
     pub raw_table: bool,
+    /// 上一幀畫的游標格：游標動了纔把它捲進窗口，不然 h/l 捲表會被拉回來。
+    pub cursor_drawn: Option<(usize, usize)>,
 }
 
 impl App {
@@ -212,6 +215,7 @@ impl App {
             clipboard: None,
             bin: None,
             raw_table: false,
+            cursor_drawn: None,
         }
     }
 
@@ -402,6 +406,7 @@ impl App {
         self.drill = None;
         self.drill_scroll = 0;
         self.query.clear();
+        self.bin = None;
     }
 
     /// 選中第 `i` 個方案（點擊用）。
@@ -409,6 +414,17 @@ impl App {
         if i < self.schemes.len() && i != self.scheme {
             self.scheme = i;
             self.detail_scroll = 0;
+            self.drill_scroll = 0;
+            self.sync_drill();
+        }
+    }
+
+    /// 打開着的詳情在現在這個方案上沒有那一格（換了方案）：關掉它。
+    pub fn sync_drill(&mut self) {
+        if self.drill.is_some() && self.drill_doc().is_none() {
+            self.drill = None;
+            self.drill_scroll = 0;
+            self.query.clear();
         }
     }
 
@@ -510,10 +526,15 @@ impl App {
                     .pick_columns()
                     .filter(|&n| n > 1 && self.drill.is_none())
                 {
-                    self.cursor.1 = match right {
-                        true => (self.cursor.1 + 1).min(n - 1),
-                        false => self.cursor.1.saturating_sub(1),
-                    };
+                    // 游標在最右（左）一格時再按，整張表往右（左）捲：游標以外的列也看得到。
+                    match (right, self.cursor.1) {
+                        (true, c) if c + 1 >= n => self.main_hscroll += HSCROLL_STEP,
+                        (false, 0) => {
+                            self.main_hscroll = self.main_hscroll.saturating_sub(HSCROLL_STEP)
+                        }
+                        (true, c) => self.cursor.1 = c + 1,
+                        (false, c) => self.cursor.1 = c - 1,
+                    }
                 } else {
                     // 畫的那一層按表寬夾回來。
                     self.main_hscroll = match right {
@@ -648,6 +669,10 @@ impl App {
 
     /// 「方案設置」裏 Enter：開關與選項直接換，其餘開輸入框。
     fn begin_edit(&mut self) {
+        if self.busy.is_some() {
+            self.say("還有一件在跑：等它跑完再改（不然跑完會蓋掉改的）", true);
+            return;
+        }
         let field = self.cursor.0;
         let Some(&(_, _, label, kind)) = crate::views::FIELDS.get(field) else {
             return;
@@ -668,25 +693,42 @@ impl App {
             _ => {
                 let text = crate::views::field_text(&self.schemes[i].archive.raw, field);
                 self.prompt = Some(Prompt {
-                    kind: PromptKind::Edit(field),
+                    kind: PromptKind::Edit(field, i),
                     text,
                 });
             }
         }
     }
 
-    fn finish_edit(&mut self, field: usize, text: &str) {
+    fn finish_edit(&mut self, field: usize, target: usize, text: &str) {
         let Some(&(_, key, label, _)) = crate::views::FIELDS.get(field) else {
             return;
         };
-        let Some(i) = self.editable() else { return };
-        let s = &mut self.schemes[i];
+        if self.busy.is_some() {
+            self.say("還有一件在跑：等它跑完再改（不然跑完會蓋掉改的）", true);
+            return;
+        }
+        let i = target;
+        let Some(s) = self.schemes.get_mut(i) else {
+            return;
+        };
         match crate::views::set_field(&mut s.archive.raw, field, text) {
             Ok(()) => {
                 // 名字與標識符跟着元數據走（方案欄、聯賽表用的是這兩個）。
                 match key {
                     "方案名" if !text.trim().is_empty() => s.name = text.trim().to_string(),
                     "標識符" if !text.trim().is_empty() => s.key = text.trim().to_string(),
+                    // 換了碼表下載鏈接：丟掉抓過的那一份，下一次重算照新的鏈接抓。
+                    "碼表下載鏈接" => {
+                        s.source.table = None;
+                        if let crate::archive::Origin::Computed(p) = &s.origin {
+                            if p.starts_with("http://") || p.starts_with("https://") || p.is_empty()
+                            {
+                                s.origin =
+                                    crate::archive::Origin::Computed(text.trim().to_string());
+                            }
+                        }
+                    }
                     _ => {}
                 }
                 s.source.edited = true;
@@ -707,6 +749,12 @@ impl App {
             self.say(format!("{name} 沒有碼表下載鏈接，改了參數也算不了"), true);
             return None;
         }
+        // 這個方案已經有一份複製了：改那一份，不再多一行。
+        let copy_key = format!("{}@copy", s.key);
+        if let Some(j) = self.schemes.iter().position(|x| x.key == copy_key) {
+            self.select_scheme(j);
+            return Some(j);
+        }
         let mut copy = s.clone();
         let url = s
             .archive
@@ -716,7 +764,7 @@ impl App {
             .to_string();
         copy.origin = crate::archive::Origin::Computed(url);
         copy.group = "重算".into();
-        copy.key = format!("{}@copy", s.key);
+        copy.key = copy_key;
         let name = copy.name.clone();
         self.schemes.push(copy);
         self.shown.push(true);
@@ -787,8 +835,8 @@ impl App {
             }
             Typed::Enter => {
                 let p = self.prompt.take().expect("開着");
-                if let PromptKind::Edit(field) = p.kind {
-                    self.finish_edit(field, &p.text);
+                if let PromptKind::Edit(field, target) = p.kind {
+                    self.finish_edit(field, target, &p.text);
                     return;
                 }
                 if p.kind == PromptKind::Reference {
@@ -856,9 +904,22 @@ impl App {
                 self.say(note, false);
             }
             Outcome::Add { scheme, note } => {
-                self.schemes.push(*scheme);
-                self.shown.push(true);
-                self.select_scheme(self.schemes.len() - 1);
+                // 同一張新碼表又算了一次：換掉上次那一行，不疊一行一樣的。
+                let same = self.schemes.iter().position(|x| {
+                    x.key == scheme.key && matches!(x.origin, crate::archive::Origin::Computed(_))
+                });
+                let at = match same {
+                    Some(j) => {
+                        self.schemes[j] = *scheme;
+                        j
+                    }
+                    None => {
+                        self.schemes.push(*scheme);
+                        self.shown.push(true);
+                        self.schemes.len() - 1
+                    }
+                };
+                self.select_scheme(at);
                 self.say(note, false);
             }
             Outcome::Failed(e) => self.say(e, true),

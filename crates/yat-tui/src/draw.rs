@@ -20,6 +20,8 @@ use crate::width::{elide, str_width};
 pub fn draw(buf: &mut Buffer, app: &mut App) -> Seats {
     let area = buf.area;
     clear(buf, area);
+    // 背景的活換掉或加了方案之後，打開着的詳情可能沒有那一格了。
+    app.sync_drill();
     let mut s = seats(area);
     schemes(buf, app, s.schemes);
     views(buf, app, s.views);
@@ -186,13 +188,17 @@ fn main(buf: &mut Buffer, app: &mut App, rect: Rect) -> (Option<LeagueSeats>, Ce
                         } else if sp.line >= app.main_scroll + h {
                             app.main_scroll = sp.line + 1 - h;
                         }
-                        if sp.x1 > app.main_hscroll + width {
-                            app.main_hscroll = sp.x1 - width;
-                        }
-                        if sp.x0 < app.main_hscroll {
-                            app.main_hscroll = sp.x0;
+                        // 橫向只在游標換格時跟：游標在邊上再按 h/l 是捲表，別拉回來。
+                        if app.cursor_drawn != cell {
+                            if sp.x1 > app.main_hscroll + width {
+                                app.main_hscroll = sp.x1 - width;
+                            }
+                            if sp.x0 < app.main_hscroll {
+                                app.main_hscroll = sp.x0;
+                            }
                         }
                     }
+                    app.cursor_drawn = cell;
                     app.main_scroll = app.main_scroll.min(max_top);
                     lines
                 }
@@ -608,7 +614,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
             PromptKind::Search => "搜索：".to_string(),
             PromptKind::Open => "打開（方案 .json 或碼表 .txt .tsv .csv .yaml）：".to_string(),
             PromptKind::Reference => "參考方案（名字或標識符，空的是不顯示）：".to_string(),
-            PromptKind::Edit(i) => match yat_core::views::FIELDS.get(i) {
+            PromptKind::Edit(i, _) => match yat_core::views::FIELDS.get(i) {
                 Some((_, _, label, _)) => format!("{label}："),
                 None => "：".to_string(),
             },

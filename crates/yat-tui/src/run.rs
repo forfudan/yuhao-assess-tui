@@ -101,6 +101,10 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
     .into_iter()
     .find(|(r, _)| hit(*r));
     let Some((rect, p)) = panel else { return };
+    // 輸入框開着：鼠標不動狀態（不然改的、搜的對象會在底下換掉）。
+    if app.prompt.is_some() {
+        return;
+    }
     // 幫助頁開着時鍵都不動狀態，點擊也一樣：點一下只是關掉它。
     if app.help {
         match kind {
