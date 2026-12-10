@@ -21,6 +21,18 @@ yat --shot=120x40                     # 不開終端，畫一幀印出來
 
 方案欄裏按 `空格` 把一個方案移出或放回聯賽表，`a` 全選或只留這一個（網站的「選擇對比方案」）。
 
+## 安裝
+
+發版之後用 Homebrew（`brew install forfudan/tap/yuhao-assess-tui`）或 Scoop。
+
+從源碼裝：要旁邊有 `yuhao-metrics`（在 `yuhao-ime` 底下 `just bootstrap`），然後
+
+```
+scripts/build.sh
+```
+
+它編 release，把 `~/.local/bin/yuhao-assess-tui` 與 `~/.local/bin/yat` 指向編出來的二進制。
+
 ## 長這樣
 
 `yat --shot=100x32 --keys=2jjjjj3lll`（指標欄到「速度當量」、列游標右移三格；這一幀由測試生成，與程序同步）：
@@ -154,6 +166,10 @@ selects all or only the current one. `NO_COLOR` turns colours off.
 
 Press `1`–`4` to switch panels, `hjkl` to move, `s` to sort the column under the cursor, `f` to
 change the frequency source, `t` for full/short codes and `?` for every key.
+
+**Install.** After a release: Homebrew (`brew install forfudan/tap/yuhao-assess-tui`) or Scoop.
+From source (needs `yuhao-metrics` beside this repo): `scripts/build.sh`, which builds a release
+binary and links `~/.local/bin/yuhao-assess-tui` and `~/.local/bin/yat` to it.
 
 **Data.** The binary carries the website's result archives (`data/`, the assessment JSON files
 only, no code tables), compressed. It reads them and never recomputes or writes them, so every
