@@ -62,6 +62,8 @@ pub struct Source {
     pub config: Option<std::path::PathBuf>,
     /// 抓過的碼表，換抽樣參數重算時不必再抓一次。只在記憶體裏。
     pub table: Option<std::sync::Arc<Vec<u8>>>,
+    /// 在「方案設置」裏改過參數、還沒重算：重算時用記憶體裏這一份配置，不重讀配置檔。
+    pub edited: bool,
 }
 
 impl Archive {

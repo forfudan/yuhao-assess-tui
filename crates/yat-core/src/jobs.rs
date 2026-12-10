@@ -128,8 +128,9 @@ impl Env {
         progress: &mut dyn FnMut(&str),
     ) -> Result<Outcome, String> {
         // 本地碼表：碼表與配置都重讀（改了配置按一下就重算，同網站改參數後重算）。
+        // 在界面裏改過參數的，用記憶體裏那一份配置，見下面。
         if let Origin::Computed(path) = &s.origin {
-            if s.source.table.is_none() {
+            if s.source.table.is_none() && !s.source.edited && !is_url(path) {
                 let inputs = self.inputs()?;
                 progress("讀碼表");
                 let mut fresh = crate::load::computed(
@@ -148,16 +149,22 @@ impl Env {
                 });
             }
         }
-        let bytes = match &s.source.table {
-            Some(b) => b.clone(),
-            None => {
-                let url = s
-                    .archive
-                    .meta("碼表下載鏈接")
-                    .filter(|u| !u.trim().is_empty())
-                    .ok_or_else(|| format!("{} 沒有碼表下載鏈接，算不了", s.name))?
-                    .trim()
-                    .to_string();
+        let bytes = match (&s.source.table, &s.origin) {
+            (Some(b), _) => b.clone(),
+            (None, Origin::Computed(path)) if !is_url(path) => {
+                progress("讀碼表");
+                Arc::new(std::fs::read(path).map_err(|e| format!("{path}：{e}"))?)
+            }
+            (None, origin) => {
+                let link = s.archive.meta("碼表下載鏈接").unwrap_or("").trim();
+                let url = match origin {
+                    Origin::Computed(p) if link.is_empty() => p.trim(),
+                    _ => link,
+                };
+                if url.is_empty() {
+                    return Err(format!("{} 沒有碼表下載鏈接，算不了", s.name));
+                }
+                let url = url.to_string();
                 progress(&format!("下載 {url}"));
                 Arc::new((self.http)(&url).map_err(|e| format!("下載 {url}：{e}"))?)
             }
@@ -168,6 +175,7 @@ impl Env {
         // 不同就另算一個方案擺在旁邊，兩邊都看得到。
         let hash = crate::compute::table_hash_of(&bytes, &config)?;
         let same = matches!(&s.origin, Origin::Builtin | Origin::Local(_))
+            && !s.source.edited
             && s.archive.hash() == Some(hash.as_str());
         if same {
             let stored = stored_sampling(&s);
@@ -226,9 +234,11 @@ impl Env {
             progress,
         )?;
         fresh.source.table = Some(bytes);
+        fresh.source.config = s.source.config.clone();
         if let Origin::Computed(_) = &s.origin {
             fresh.name = s.name.clone();
             fresh.key = s.key.clone();
+            fresh.origin = s.origin.clone();
             let note = format!("重算了 {}", fresh.name);
             return Ok(Outcome::Replace {
                 index,
@@ -249,6 +259,10 @@ impl Env {
     }
 }
 
+fn is_url(p: &str) -> bool {
+    p.starts_with("https://") || p.starts_with("http://")
+}
+
 /// 存檔當配置用：去掉 `測評結果`。
 fn config_of(raw: &Value) -> Value {
     let mut c = raw.clone();
@@ -267,7 +281,7 @@ pub fn stored_sampling(s: &Scheme) -> Option<(usize, usize)> {
 
 /// 這個方案能不能重算：本地碼表，或有碼表下載鏈接，或抓過碼表。
 pub fn can_recompute(s: &Scheme) -> bool {
-    matches!(s.origin, Origin::Computed(_))
+    matches!(&s.origin, Origin::Computed(p) if !p.trim().is_empty())
         || s.source.table.is_some()
         || s.archive
             .meta("碼表下載鏈接")

@@ -21,13 +21,14 @@ fn league_narrow_scrolls_columns() {
 
 #[test]
 fn single_views() {
-    // 指標欄從第一項往下：碼表解析是第八項，靜態重碼第九項。
-    check("code-table", "2jjjjjjj", 120, 30);
-    check("static", "2jjjjjjjj", 130, 40);
-    check("dynamic", "2jjjjjjjjj", 130, 40);
-    check("candidates", "2jjjjjjjjjj", 120, 40);
-    check("speed", "2jjjjjjjjjjj", 120, 40);
-    check("short-code", "2jjjjjjjjjjjjj", 120, 40);
+    // 指標欄從第一項往下：方案設置是第八項，碼表解析第九項，靜態重碼第十項。
+    check("settings", "2jjjjjjj3jjjjjjjjj", 120, 36);
+    check("code-table", "2jjjjjjjj", 120, 30);
+    check("static", "2jjjjjjjjj", 130, 40);
+    check("dynamic", "2jjjjjjjjjj", 130, 40);
+    check("candidates", "2jjjjjjjjjjj", 120, 40);
+    check("speed", "2jjjjjjjjjjjj", 120, 40);
+    check("short-code", "2jjjjjjjjjjjjjj", 120, 40);
     check("heatmap-short", "2G3t", 120, 44);
     check("continuous", "2Gkk", 120, 44);
 }
@@ -35,20 +36,27 @@ fn single_views() {
 #[test]
 fn drills() {
     // 簡碼效率：游標到 N=10 一行、北語一列，Enter 看新增的簡碼字（存檔就有，不要碼表）。
-    check("drill-short-code", "2jjjjjjjjjjjjj3jjl\\{enter}", 120, 30);
+    check("drill-short-code", "2jjjjjjjjjjjjjj3jjl\\{enter}", 120, 30);
     // 再搜「的」：只留這一行，標題上寫着搜索詞。
     check(
         "drill-short-code-search",
-        "2jjjjjjjjjjjjj3j\\{enter}/的\\{enter}",
+        "2jjjjjjjjjjjjjj3j\\{enter}/的\\{enter}",
         120,
         24,
     );
     // 候選個數：GB2312 那一行的全部編碼；沒有碼表，說怎麼取。
-    check("drill-candidates", "2jjjjjjjjjj3\\{enter}", 120, 30);
+    check("drill-candidates", "2jjjjjjjjjjj3\\{enter}", 120, 30);
     // 連續當量：h/l 開直方圖的游標，下面寫那一箱的範圍與樣本數。
     check("continuous-bin", "2Gkk3lll", 120, 50);
     // 動態選重：要碼表的一格，提示按 c。
-    check("drill-dynamic-needs-table", "2jjjjjjjjj3\\{enter}", 100, 24);
+    check(
+        "drill-dynamic-needs-table",
+        "2jjjjjjjjjj3\\{enter}",
+        100,
+        24,
+    );
+    // 方案設置：改內置方案先複製一份，底下是輸入框。
+    check("settings-edit", "2jjjjjjj3jjjjjjjjj\\{enter}", 120, 30);
 }
 
 #[test]

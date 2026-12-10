@@ -240,3 +240,81 @@ fn search_filters_as_you_type_and_escape_clears_it() {
     app.type_key(Typed::Esc);
     assert_eq!(app.query, "", "Esc 清掉");
 }
+
+#[test]
+fn settings_fields_read_and_write_like_the_website_form() {
+    use yat_core::views::{field_text, set_field, toggle_field, FIELDS};
+    let at = |k: &str| FIELDS.iter().position(|f| f.1 == k).unwrap();
+    let mut raw = toy_scheme().archive.raw;
+    assert_eq!(field_text(&raw, at("最大碼長")), "4");
+    assert!(set_field(&mut raw, at("最大碼長"), "11").is_err());
+    set_field(&mut raw, at("最大碼長"), " 5 ").unwrap();
+    assert_eq!(raw["方案參數"]["最大碼長"], 5);
+    set_field(&mut raw, at("編碼終止指示符列表"), "a, o、e  _").unwrap();
+    assert_eq!(
+        raw["方案參數"]["編碼終止指示符列表"],
+        serde_json::json!(["a", "o", "e", "_"])
+    );
+    // 選重鍵：清空第 3 選就刪掉那一位，第 2 選留着。
+    set_field(&mut raw, at("選重鍵表.3"), "").unwrap();
+    assert_eq!(raw["方案參數"]["選重鍵表"], serde_json::json!({ "2": ";" }));
+    assert!(set_field(&mut raw, at("選重鍵表.2"), ";;").is_err());
+    toggle_field(&mut raw, at("出簡不出全")).unwrap();
+    assert_eq!(raw["方案參數"]["出簡不出全"], true);
+    toggle_field(&mut raw, at("分隔符")).unwrap();
+    assert_eq!(field_text(&raw, at("分隔符")), "空格");
+}
+
+#[test]
+fn editing_a_builtin_copies_it_and_recomputes_the_copy_with_the_new_parameters() {
+    let mut app = App::new(vec![toy_scheme()]);
+    app.sampling = small();
+    let row = yat_core::app::view_rows()
+        .iter()
+        .position(|r| {
+            *r == yat_core::app::ViewRow::Item(yat_core::app::View::Single(
+                yat_core::app::Analysis::Settings,
+            ))
+        })
+        .unwrap();
+    app.select_view_row(row);
+    app.focus = yat_core::action::Panel::Main;
+    let field = yat_core::views::FIELDS
+        .iter()
+        .position(|f| f.1 == "最大碼長")
+        .unwrap();
+    app.cursor = (field, 0);
+    app.apply(yat_core::action::Action::Enter);
+    assert_eq!(app.schemes.len(), 2, "複製了一份");
+    assert_eq!(app.scheme, 1);
+    assert_eq!(
+        app.schemes[0].archive.raw["方案參數"]["最大碼長"], 4,
+        "原來那一份不動"
+    );
+    app.type_key(Typed::Backspace);
+    app.type_key(Typed::Char('3'));
+    app.type_key(Typed::Enter);
+    let copy = &app.schemes[1];
+    assert!(copy.source.edited);
+    assert_eq!(copy.archive.raw["方案參數"]["最大碼長"], 3);
+    assert_eq!(copy.origin, Origin::Computed(URL.into()));
+    // 再改一次：改的還是這一份，不再複製。
+    app.cursor = (field, 0);
+    app.apply(yat_core::action::Action::Enter);
+    app.type_key(Typed::Enter);
+    assert_eq!(app.schemes.len(), 2);
+    // 重算：碼表雖與存檔同一張，參數改過了，整份重算、換掉這一份。
+    app.apply(yat_core::action::Action::Recompute);
+    let request = app.request.take().unwrap();
+    app.finish(env(TOY).run(request, &mut |_| {}));
+    let copy = &app.schemes[1];
+    assert!(!copy.source.edited);
+    assert_eq!(copy.archive.raw["方案參數"]["最大碼長"], 3);
+    assert_eq!(copy.origin, Origin::Computed(URL.into()));
+    assert!(
+        app.message.as_ref().is_some_and(|m| !m.error),
+        "{:?}",
+        app.message
+    );
+    assert!(copy.details.is_some());
+}

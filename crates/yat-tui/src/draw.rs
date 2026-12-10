@@ -603,8 +603,12 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
     // 輸入框、在跑的活、剛發生的事，依次蓋過按鍵提示。
     if let Some(p) = &app.prompt {
         let label = match p.kind {
-            PromptKind::Search => "搜索：",
-            PromptKind::Open => "打開（方案 .json 或碼表 .txt .tsv .csv .yaml）：",
+            PromptKind::Search => "搜索：".to_string(),
+            PromptKind::Open => "打開（方案 .json 或碼表 .txt .tsv .csv .yaml）：".to_string(),
+            PromptKind::Edit(i) => match yat_core::views::FIELDS.get(i) {
+                Some((_, _, label, _)) => format!("{label}："),
+                None => "：".to_string(),
+            },
         };
         let line: Line = vec![
             Span::new(label, theme::key()),
@@ -690,13 +694,15 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
                 }
                 _ => {}
             }
-            if recompute && a != yat_core::app::Analysis::Continuous {
+            let edited = app.selected().is_some_and(|s| s.source.edited);
+            if (recompute || edited) && a != yat_core::app::Analysis::Continuous {
                 hints.push(Action::Recompute);
             }
         }
     }
     hints.extend([Action::Help, Action::Quit]);
     let on_chart = app.view() == View::Single(yat_core::app::Analysis::Continuous);
+    let on_settings = app.view() == View::Single(yat_core::app::Analysis::Settings);
     let mut line: Line = Vec::new();
     for a in hints {
         let keys = match a {
@@ -722,6 +728,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
             Action::NextWindow => "窗口",
             Action::NextSamples => "樣本",
             Action::Recompute => "重算",
+            Action::Enter if on_settings => "改",
             Action::Enter => "詳情",
             Action::Search => "搜索",
             Action::Copy => "複製",

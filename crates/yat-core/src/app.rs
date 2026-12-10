@@ -13,9 +13,11 @@ pub enum View {
     Single(Analysis),
 }
 
-/// 單個方案的八項分析。
+/// 單個方案的九頁。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Analysis {
+    /// 方案設置：元數據與參數（網站首頁）。
+    Settings,
     /// 碼表解析：碼表裏每個字的編碼（要碼表）。
     Table,
     Static,
@@ -29,7 +31,8 @@ pub enum Analysis {
 
 impl Analysis {
     /// 照網站側欄的順序（`Sidebar.tsx`）：連續當量排在速度當量後面。
-    pub const ALL: [Analysis; 8] = [
+    pub const ALL: [Analysis; 9] = [
+        Analysis::Settings,
         Analysis::Table,
         Analysis::Static,
         Analysis::Dynamic,
@@ -42,6 +45,7 @@ impl Analysis {
 
     pub fn label(self) -> &'static str {
         match self {
+            Analysis::Settings => "方案設置",
             Analysis::Table => "碼表解析",
             Analysis::Static => "靜態重碼",
             Analysis::Dynamic => "動態選重",
@@ -80,6 +84,8 @@ pub enum PromptKind {
     Search,
     /// 打開一個檔：方案存檔或碼表的路徑。
     Open,
+    /// 改「方案設置」的第幾欄。
+    Edit(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -299,7 +305,11 @@ impl App {
                 if matches!(self.focus, Panel::Schemes | Panel::Views) {
                     self.focus = Panel::Main;
                 } else if self.focus == Panel::Main {
-                    self.open_drill();
+                    if self.view() == View::Single(Analysis::Settings) {
+                        self.begin_edit();
+                    } else {
+                        self.open_drill();
+                    }
                 }
             }
             Action::Back => {
@@ -572,6 +582,88 @@ impl App {
         Some(d)
     }
 
+    /// 「方案設置」裏 Enter：開關與選項直接換，其餘開輸入框。
+    fn begin_edit(&mut self) {
+        let field = self.cursor.0;
+        let Some(&(_, _, label, kind)) = crate::views::FIELDS.get(field) else {
+            return;
+        };
+        let Some(i) = self.editable() else { return };
+        match kind {
+            crate::views::FieldKind::Bool | crate::views::FieldKind::Choice(_) => {
+                let s = &mut self.schemes[i];
+                match crate::views::toggle_field(&mut s.archive.raw, field) {
+                    Ok(()) => {
+                        s.source.edited = true;
+                        let now = crate::views::field_text(&s.archive.raw, field);
+                        self.say(format!("{label}改成「{now}」：按 c 重算"), false);
+                    }
+                    Err(e) => self.say(e, true),
+                }
+            }
+            _ => {
+                let text = crate::views::field_text(&self.schemes[i].archive.raw, field);
+                self.prompt = Some(Prompt {
+                    kind: PromptKind::Edit(field),
+                    text,
+                });
+            }
+        }
+    }
+
+    fn finish_edit(&mut self, field: usize, text: &str) {
+        let Some(&(_, key, label, _)) = crate::views::FIELDS.get(field) else {
+            return;
+        };
+        let Some(i) = self.editable() else { return };
+        let s = &mut self.schemes[i];
+        match crate::views::set_field(&mut s.archive.raw, field, text) {
+            Ok(()) => {
+                // 名字與標識符跟着元數據走（方案欄、聯賽表用的是這兩個）。
+                match key {
+                    "方案名" if !text.trim().is_empty() => s.name = text.trim().to_string(),
+                    "標識符" if !text.trim().is_empty() => s.key = text.trim().to_string(),
+                    _ => {}
+                }
+                s.source.edited = true;
+                self.say(format!("{label}改好了：按 c 用新的參數重算"), false);
+            }
+            Err(e) => self.say(e, true),
+        }
+    }
+
+    /// 要改的那一份方案的下標：現算的就是它自己；內置與本地存檔先複製一份（不動原來那一行）。
+    fn editable(&mut self) -> Option<usize> {
+        let s = self.selected()?;
+        if let crate::archive::Origin::Computed(_) = s.origin {
+            return Some(self.scheme);
+        }
+        if !crate::jobs::can_recompute(s) {
+            let name = s.name.clone();
+            self.say(format!("{name} 沒有碼表下載鏈接，改了參數也算不了"), true);
+            return None;
+        }
+        let mut copy = s.clone();
+        let url = s
+            .archive
+            .meta("碼表下載鏈接")
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        copy.origin = crate::archive::Origin::Computed(url);
+        copy.group = "重算".into();
+        copy.key = format!("{}@copy", s.key);
+        let name = copy.name.clone();
+        self.schemes.push(copy);
+        self.shown.push(true);
+        self.select_scheme(self.schemes.len() - 1);
+        self.say(
+            format!("內置的{name}不改：複製了一份「{name}（重算）」，改的是這一份"),
+            false,
+        );
+        Some(self.scheme)
+    }
+
     fn start_search(&mut self) {
         let searchable = self.drill.is_some() || self.view() == View::Single(Analysis::Table);
         if !searchable {
@@ -623,6 +715,10 @@ impl App {
             }
             Typed::Enter => {
                 let p = self.prompt.take().expect("開着");
+                if let PromptKind::Edit(field) = p.kind {
+                    self.finish_edit(field, &p.text);
+                    return;
+                }
                 if p.kind == PromptKind::Open {
                     let path = expand_home(p.text.trim());
                     if path.as_os_str().is_empty() {
@@ -742,6 +838,7 @@ impl App {
             return crate::doc::Doc::default();
         };
         match analysis {
+            Analysis::Settings => views::scheme_settings(s),
             Analysis::Table => views::code_table(s, &self.query),
             Analysis::Static => views::static_duplicates(s),
             Analysis::Dynamic => views::dynamic_selection(s),
