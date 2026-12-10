@@ -607,6 +607,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
         let label = match p.kind {
             PromptKind::Search => "搜索：".to_string(),
             PromptKind::Open => "打開（方案 .json 或碼表 .txt .tsv .csv .yaml）：".to_string(),
+            PromptKind::Reference => "參考方案（名字或標識符，空的是不顯示）：".to_string(),
             PromptKind::Edit(i) => match yat_core::views::FIELDS.get(i) {
                 Some((_, _, label, _)) => format!("{label}："),
                 None => "：".to_string(),

@@ -149,7 +149,7 @@ impl Action {
             Action::ToggleAll => "方案欄：全部進聯賽表／只留這一個",
             Action::Remove => "方案欄：拿掉打開或重算出來的方案",
             Action::Recompute => "重算選中的方案（抓碼表，或重讀本地碼表與配置）",
-            Action::Search => "搜索彈出的清單或碼表",
+            Action::Search => "搜索彈出的清單或碼表；連續當量：按名字找參考方案",
             Action::Open => "打開方案存檔或碼表",
             Action::NextWindow => "連續當量：下一個窗口長度",
             Action::PrevWindow => "連續當量：上一個窗口長度",

@@ -86,6 +86,8 @@ pub enum PromptKind {
     Open,
     /// 改「方案設置」的第幾欄。
     Edit(usize),
+    /// 連續當量：按名字找參考方案（網站那個可搜索的下拉）。
+    Reference,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -619,6 +621,31 @@ impl App {
         self.say(format!("拿掉了 {name}"), false);
     }
 
+    /// 名字或標識符含 `text` 的第一個有連續當量的方案當參考；空的是「不顯示」。
+    fn pick_reference(&mut self, text: &str) {
+        let q = text.trim().to_lowercase();
+        if q.is_empty() {
+            self.reference = None;
+            self.say("參考方案：不顯示", false);
+            return;
+        }
+        let found = self.schemes.iter().position(|s| {
+            crate::views::has_continuous(s)
+                && (s.name.to_lowercase().contains(&q) || s.key.to_lowercase().contains(&q))
+        });
+        match found {
+            Some(i) => {
+                self.reference = Some(i);
+                let name = crate::league::marked_name(&self.schemes[i]);
+                self.say(format!("參考方案：{name}"), false);
+            }
+            None => self.say(
+                format!("沒有名字含「{}」又有連續當量的方案", text.trim()),
+                true,
+            ),
+        }
+    }
+
     /// 「方案設置」裏 Enter：開關與選項直接換，其餘開輸入框。
     fn begin_edit(&mut self) {
         let field = self.cursor.0;
@@ -702,6 +729,14 @@ impl App {
     }
 
     fn start_search(&mut self) {
+        if self.view() == View::Single(Analysis::Continuous) && self.drill.is_none() {
+            self.focus = Panel::Main;
+            self.prompt = Some(Prompt {
+                kind: PromptKind::Reference,
+                text: String::new(),
+            });
+            return;
+        }
         let searchable = self.drill.is_some() || self.view() == View::Single(Analysis::Table);
         if !searchable {
             self.say(
@@ -754,6 +789,10 @@ impl App {
                 let p = self.prompt.take().expect("開着");
                 if let PromptKind::Edit(field) = p.kind {
                     self.finish_edit(field, &p.text);
+                    return;
+                }
+                if p.kind == PromptKind::Reference {
+                    self.pick_reference(&p.text);
                     return;
                 }
                 if p.kind == PromptKind::Open {

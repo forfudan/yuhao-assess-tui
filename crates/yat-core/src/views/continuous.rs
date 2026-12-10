@@ -214,7 +214,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         label: "參考方案".into(),
         options: vec![ref_name.clone().unwrap_or_else(|| "不顯示".into())],
         chosen: Some(0),
-        keys: "r/R".into(),
+        keys: "r/R  / 按名字找".into(),
     });
     // 有碼表（或抓得到碼表）的方案：網站那兩個下拉與「計算連續文本當量」鈕。
     if crate::jobs::can_recompute(s) {

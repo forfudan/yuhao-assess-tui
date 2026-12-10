@@ -373,3 +373,30 @@ fn only_schemes_added_this_session_can_be_removed() {
     assert_eq!(app.shown.len(), 2);
     assert_eq!(app.reference, Some(1), "參考方案的下標跟着挪");
 }
+
+#[test]
+fn the_reference_can_be_picked_by_name() {
+    let mut other = toy_scheme();
+    other.name = "另一個".into();
+    other.key = "other".into();
+    let mut app = App::new(vec![toy_scheme(), other]);
+    let row = yat_core::app::view_rows()
+        .iter()
+        .position(|r| {
+            *r == yat_core::app::ViewRow::Item(yat_core::app::View::Single(
+                yat_core::app::Analysis::Continuous,
+            ))
+        })
+        .unwrap();
+    app.select_view_row(row);
+    app.apply(yat_core::action::Action::Search);
+    assert_eq!(app.prompt.as_ref().unwrap().kind, PromptKind::Reference);
+    for c in "另".chars() {
+        app.type_key(Typed::Char(c));
+    }
+    app.type_key(Typed::Enter);
+    assert_eq!(app.reference, Some(1));
+    app.apply(yat_core::action::Action::Search);
+    app.type_key(Typed::Enter);
+    assert_eq!(app.reference, None, "空的是不顯示");
+}
