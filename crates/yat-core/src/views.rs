@@ -359,6 +359,16 @@ pub fn capped(items: &[String], n: usize) -> String {
     }
 }
 
+#[cfg(test)]
+mod capped_tests {
+    #[test]
+    fn long_lists_are_cut_with_a_count() {
+        let codes: Vec<String> = (0..5).map(|i| format!("c{i}")).collect();
+        assert_eq!(super::capped(&codes, 10), "c0 c1 c2 c3 c4");
+        assert_eq!(super::capped(&codes, 2), "c0 c1 …共 5 個");
+    }
+}
+
 // ── 速度當量 ────────────────────────────────────────────────────────────
 
 const SPEED_NOTES: [&str; 5] = [

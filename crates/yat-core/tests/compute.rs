@@ -125,6 +125,9 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
     odd["方案參數"]["最大碼長"] = serde_json::json!("四");
     assert!(yat_core::compute::assess(table.as_bytes(), &odd, &inputs, &mut |_| {}).is_err());
     let done = yat_core::compute::assess(table.as_bytes(), &config, &inputs, &mut |_| {}).unwrap();
+    // 玩具碼表的全碼兩兩不同：最大候選是 1，不列「最擠的編碼」（不然每個編碼都並列）。
+    assert!(done.details.crowded.is_empty());
+    assert_eq!(done.details.selections.len(), 5);
     let got = done.archive;
     let r = &got["測評結果"];
     for section in [
