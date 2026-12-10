@@ -455,6 +455,25 @@ fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
     if !table.is_empty() {
         lines.extend(wrap(&table.join(" · "), theme::dim(), w));
     }
+    // 現算的方案：碼表解析出了什麼，看分隔符與第一列類型設對了沒有。
+    if let Some(det) = &s.details {
+        let dist = |v: &[(usize, usize)]| {
+            v.iter()
+                .map(|(len, n)| format!("{len}碼 {}", yat_core::format::grouped(*n as i64)))
+                .collect::<Vec<_>>()
+                .join("、")
+        };
+        lines.extend(wrap(
+            &format!(
+                "解析出 {} 字 · 全碼 {} · 簡碼 {}",
+                yat_core::format::grouped(det.parsed_chars as i64),
+                dist(&det.code_lengths[0]),
+                dist(&det.code_lengths[1])
+            ),
+            Style::default(),
+            w,
+        ));
+    }
     for k in ["官網", "碼表下載鏈接"] {
         if let Some(u) = a.meta(k).filter(|u| !u.is_empty()) {
             lines.extend(wrap(&format!("{k}：{u}"), theme::dim(), w));

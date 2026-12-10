@@ -138,6 +138,10 @@ pub struct Details {
     pub equivalence: Vec<[Vec<yuhao_metrics_core::equivalence::EquivBucket>; 2]>,
     /// `[字頻]` 的當量例字：按加權當量差的絕對值降序，留前 [`SELECTIONS_KEPT`] 個。
     pub examples: Vec<Vec<Example>>,
+    /// 解析出的字數與碼長分佈（網站「碼表解析」頁那幾個數）：`[0 全碼，1 簡碼]` 各一張
+    /// （碼長, 字數），碼長從小到大。
+    pub parsed_chars: usize,
+    pub code_lengths: [Vec<(usize, usize)>; 2],
 }
 
 /// 一個當量例字（網站速度當量頁點字頻來源看到的那一行）。
@@ -433,11 +437,22 @@ fn details(
             })
             .collect()
     };
+    let lengths = |table: &CodeTable| {
+        let mut count: std::collections::BTreeMap<usize, usize> = Default::default();
+        for e in table.iter() {
+            if let Some(code) = e.codes.first() {
+                *count.entry(code.chars().count()).or_default() += 1;
+            }
+        }
+        count.into_iter().collect::<Vec<_>>()
+    };
     Details {
         selections,
         crowded,
         equivalence,
         examples,
+        parsed_chars: t.full.len(),
+        code_lengths: [lengths(&t.full), lengths(&t.short)],
     }
 }
 
