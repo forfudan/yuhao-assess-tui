@@ -22,8 +22,8 @@ yuhao-assess-tui — 宇浩測評的終端版
   --ambiguous=MODE    歧義寬度的字：auto（問終端，默認）／wide／narrow
   --scheme=配置       碼表的方案配置（JSONC：與存檔同形，少「測評結果」）
   --scheme-template   印一份方案配置模板
-  --window=字數       現算連續當量的窗口長度（默認 100，與存檔可比）
-  --samples=次數      現算連續當量的抽樣次數（默認 20000）
+  --window=字數       現算連續當量的窗口長度（2–1000，默認 100，與存檔可比）
+  --samples=次數      現算連續當量的抽樣次數（1–200000，默認 20000）
   --data-dir=目錄     改讀這個目錄的 schemes.json、schemes/*.json 與 assess/*
                       （也可以設環境變量 YAT_DATA_DIR）
   -V, --version       版本
@@ -83,14 +83,14 @@ fn parse_args() -> Result<Option<Args>, String> {
             a.sampling.window = v
                 .parse()
                 .ok()
-                .filter(|n| (2..=10_000).contains(n))
-                .ok_or("--window 要是 2 到 10000 的整數")?;
+                .filter(|n| (2..=1_000).contains(n))
+                .ok_or("--window 要是 2 到 1000 的整數")?;
         } else if let Some(v) = arg.strip_prefix("--samples=") {
             a.sampling.samples = v
                 .parse()
                 .ok()
-                .filter(|n| (1..=1_000_000).contains(n))
-                .ok_or("--samples 要是 1 到 1000000 的整數")?;
+                .filter(|n| (1..=200_000).contains(n))
+                .ok_or("--samples 要是 1 到 200000 的整數")?;
         } else if let Some(v) = arg.strip_prefix("--scheme=") {
             a.scheme = Some(PathBuf::from(v));
         } else if let Some(v) = arg.strip_prefix("--data-dir=") {
@@ -117,6 +117,12 @@ fn main() -> ExitCode {
         Some(dir) => std::fs::read(dir.join(name)).ok(),
         None => yat_data::file(name),
     };
+    let any_table = args.files.iter().any(|f| yat_core::load::is_code_table(f));
+    if !any_table && (args.scheme.is_some() || args.sampling != Default::default()) {
+        eprintln!(
+            "yuhao-assess-tui: --scheme／--window／--samples 只對碼表有用，這一次沒有碼表，略過。"
+        );
+    }
     let mut schemes = Vec::new();
     let mut inputs = None;
     for f in &args.files {

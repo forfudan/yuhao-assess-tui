@@ -540,7 +540,7 @@ fn continuous(
             &params.selection_keys,
             &options,
         )
-        .map_err(|e| format!("連續文本當量：{e:?}"))
+        .map_err(|e| format!("連續文本當量：{e}"))
         .and_then(|s| serde_json::to_value(s).map_err(|e| e.to_string()))
     };
     // 五份字頻各自獨立、各從同一個種子起，分線程算，結果與順序算逐位相同。
@@ -571,7 +571,7 @@ fn continuous(
     });
     let mut tiers = Map::new();
     for (name, list) in FREQUENCY_NAMES.iter().zip(per_frequency) {
-        let list = list.map_err(|e| format!("連續文本當量：{e:?}"))?;
+        let list = list.map_err(|e| format!("連續文本當量：{e}"))?;
         let mut per = Map::new();
         for ts in list {
             per.insert(

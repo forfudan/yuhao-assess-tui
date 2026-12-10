@@ -1,7 +1,7 @@
 # yuhao-assess-tui
 
 宇浩測評（[assess.shurufa.app](https://assess.shurufa.app)）的終端版：在終端裏並排比較各家輸入方案的
-靜態重碼、動態選重、候選個數、速度當量、簡碼效率、鍵位熱力與連續文本當量。
+靜態重碼、動態選重、候選個數、速度當量、連續文本當量、簡碼效率與鍵位熱力。
 
 裝好之後有兩個名字：`yuhao-assess-tui`，與好打的 `yat`。
 
@@ -14,7 +14,8 @@ yat --shot=120x40                     # 不開終端，畫一幀印出來
 ```
 
 碼表的方案配置與網站 CLI 同形（元數據、方案參數、碼表元數據），也可以放在碼表旁邊同名的
-`.jsonc`。算法是 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics) 那一份，與網站逐位相同；
+`.jsonc`。`--window`、`--samples` 改連續當量的窗口長度與抽樣次數（默認 100 字、20 000 次，
+與存檔可比）。算法是 [yuhao-metrics](https://github.com/forfudan/yuhao-metrics) 那一份，與網站逐位相同；
 算一個方案約一秒。重算的結果只在這一次打開裏，不寫回任何檔。現算的方案在動態選重、候選個數、
 速度當量三頁多一節網站要碼表纔看得到的詳情（要選重的字、最擠的編碼、當量分佈與例字）。
 

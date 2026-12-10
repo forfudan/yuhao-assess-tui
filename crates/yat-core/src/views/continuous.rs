@@ -94,6 +94,13 @@ pub fn comparable_tiers(s: &Scheme, frequency: &str, reference: Option<&Scheme>)
     let Some(cur) = tiers_of(s) else {
         return vec![TIERS.len() - 1];
     };
+    // 窗口不同的參考方案不可比，不限檔位（同 `continuous`）。
+    let window = |x: &Scheme| {
+        x.archive
+            .result("連續文本當量")
+            .and_then(|c| num(c.get("窗口長度")))
+    };
+    let reference = reference.filter(|r| window(r) == window(s));
     let theirs = reference.and_then(tiers_of);
     let out: Vec<usize> = TIERS
         .iter()
@@ -134,8 +141,15 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         .get("簡碼分檔")
         .and_then(|v| v.get(ch.frequency))
         .filter(|v| v.as_object().is_some_and(|m| !m.is_empty()));
-    let ref_tiers = ch
-        .reference
+    // 窗口不同的參考方案「不可比」：除了那一句提示，處處當作沒有參考方案（不限檔位、
+    // 不寫它的簡碼個數、不畫曲線、不出 Δ 表）。
+    let reference = ch.reference.filter(|r| {
+        r.archive
+            .result("連續文本當量")
+            .and_then(|c| num(c.get("窗口長度")))
+            == window
+    });
+    let ref_tiers = reference
         .and_then(|r| r.archive.result("連續文本當量"))
         .and_then(|r| r.get("簡碼分檔"))
         .and_then(|v| v.get(ch.frequency));
@@ -146,7 +160,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
             .copied()
             .filter(|k| {
                 t.get(*k).is_some()
-                    && (ch.reference.is_none() || ref_tiers.and_then(|r| r.get(*k)).is_some())
+                    && (reference.is_none() || ref_tiers.and_then(|r| r.get(*k)).is_some())
             })
             .collect(),
     };
@@ -195,7 +209,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         chosen: Some(0),
         keys: "r/R".into(),
     });
-    if ch.reference.is_some() && cur_tiers.is_some() && ref_tiers.is_none() {
+    if reference.is_some() && cur_tiers.is_some() && ref_tiers.is_none() {
         d.warn("參考方案還没有簡碼分檔，暫按全部簡碼比較");
     }
     if let (Some(r), Some(rc)) = (
@@ -211,6 +225,19 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
                     .unwrap_or("?".into()),
                 window.map(|x| x.to_string()).unwrap_or("?".into()),
             ));
+        }
+    }
+    // 抽樣次數不同也照比（網站只看窗口），但說一聲：σ 與尾部的數受樣本數影響。
+    if let Some(rc) = refc {
+        let (mine, theirs) = (num(cur.get("樣本數")), num(rc.get("樣本數")));
+        if let (Some(m), Some(t)) = (mine, theirs) {
+            if m != t {
+                d.warn(format!(
+                    "參考方案的存檔按 {} 次抽樣，這裏是 {} 次：σ、VaR、CVaR 的差要打折扣看。",
+                    grouped(t as i64),
+                    grouped(m as i64)
+                ));
+            }
         }
     }
     d.blank();
@@ -232,7 +259,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
     };
     // 參考方案同一口徑的整份統計（Δ 表要用），以及它的 μ、σ（畫曲線用）。
     let full_ref_stat = refc.and_then(|r| get(r, &["統計", "全碼加選重"]));
-    let short_ref_stat = if tiered && ch.reference.is_some() {
+    let short_ref_stat = if tiered && reference.is_some() {
         refc.and_then(|r| r.get("簡碼分檔"))
             .and_then(|t| get(t, &[ch.frequency, tier, "統計"]))
     } else {
@@ -265,7 +292,7 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         let theirs = ref_tiers
             .and_then(|t| t.get(tier))
             .and_then(|e| num(e.get("簡碼個數")));
-        match (ch.reference, theirs) {
+        match (reference, theirs) {
             (Some(r), Some(m)) => format!("{mine} · {} {} 個簡碼", r.name, grouped(m as i64)),
             _ => mine,
         }
@@ -356,16 +383,14 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
                 let mut row = vec![Cell::new(*label)];
                 for k in ["平均數", "中位數", "九零分位數", "九零條件分位數", "標準差"]
                 {
+                    // 符號與顏色都看捨入後的那個數：顯示 0.000 的就不帶正負、不上色。
+                    let shown = to_fixed((cur.f(k) - theirs.f(k)).abs(), 3);
                     let delta = cur.f(k) - theirs.f(k);
-                    let text = format!(
-                        "{}{}",
-                        if delta > 0.0 { "+" } else { "" },
-                        to_fixed(delta, 3)
-                    );
-                    let tone = match delta {
-                        x if x < -0.0005 => Tone::Grade(Grade::Medium),
-                        x if x > 0.0005 => Tone::Warn,
-                        _ => Tone::Normal,
+                    let zero = shown.bytes().all(|b| b == b'0' || b == b'.');
+                    let (text, tone) = match (zero, delta > 0.0) {
+                        (true, _) => (shown, Tone::Normal),
+                        (false, true) => (format!("+{shown}"), Tone::Warn),
+                        (false, false) => (format!("-{shown}"), Tone::Grade(Grade::Medium)),
                     };
                     row.push(Cell::toned(text, tone));
                 }

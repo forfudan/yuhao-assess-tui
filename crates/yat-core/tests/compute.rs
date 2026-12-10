@@ -78,7 +78,9 @@ fn recomputed_archives_match_the_website() {
             Some(dir) => dir.join(format!("{key}.json")),
             None => data.join(format!("schemes/{key}.json")),
         };
-        let stored: Value = serde_json::from_slice(&std::fs::read(&archive).unwrap()).unwrap();
+        let bytes =
+            std::fs::read(&archive).unwrap_or_else(|e| panic!("讀不了 {}：{e}", archive.display()));
+        let stored: Value = serde_json::from_slice(&bytes).unwrap();
         let mut config = stored.clone();
         config.as_object_mut().unwrap().remove("測評結果");
         let got =
