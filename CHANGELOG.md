@@ -22,8 +22,18 @@
 - `--window`、`--samples` 改連續當量的窗口長度與抽樣次數（網站那兩個選項；窗口不是 100 時
   不與存檔畫參考曲線）。
 - 連續當量多一張與參考方案逐項相減的表（Δ平均數、Δ中位數、Δ90% VaR、Δ90% CVaR、Δσ）。
-- 現算的方案多出網站要碼表纔開得了的詳情：要選重的字（字頻降序，帶同碼的字）、最大候選那個
-  編碼上的字、當量分佈、當量例字。
+- 單方案各頁的表可點：`Enter` 打開那一格的詳情（網站點數值彈出的那一張：兩種次序下全部要選重的字、
+  候選個數每行的全部編碼與字、速度當量四張分佈與例字、簡碼效率每格新增的簡碼字），`/` 搜索，
+  `y` 複製；鼠標點一下停、再點打開。
+- `c` 重算選中的方案：內置方案照「碼表下載鏈接」抓碼表（網站的「抓取」），只留在記憶體裏；與存檔
+  同一張就只補上要碼表的詳情，不同就另加一行。本地碼表重讀碼表與配置。
+- 「方案設置」頁（網站首頁的表單）：改元數據與參數，`c` 用新參數重算；內置方案先複製一份。
+- 「碼表解析」頁：每字的全碼、簡碼、帶選重的編碼，原檔逐行預覽，可搜索；選重鍵衝突。
+- 連續當量：`w`／`n` 換窗口與樣本、`/` 按名字找參考方案、`h`／`l` 直方圖游標讀那一箱的樣本數。
+- 鍵位熱力有碼表時按碼表的平均碼長模擬標點，另列各鍵兩位小數的頻率。
+- `o` 打開方案存檔或碼表；`x` 拿掉加進來的方案；`e` 匯出方案 JSON（與網站匯出的逐字節相同）。
+- `--format=json|table [--output=檔]`：不開界面印結果，同網站 CLI。
+- 記得移出聯賽表的方案與打開過的檔（`~/.config/yuhao-assess-tui/state.json`）。
 
 ### 終端
 
@@ -41,7 +51,10 @@
 First release: a terminal edition of the Yuhao input-method assessor. It ships the website's 28
 result archives, shows the league table and the seven per-scheme analyses, and computes all seven
 from your own code table (`yat table.txt --scheme=config.jsonc`) with the same algorithms as the
-website (yuhao-metrics), bit for bit. A recomputed scheme also shows the details the website can
-only show with a code table: characters that need selection, the most crowded codes, the
-equivalence distribution and example characters. Honours `NO_COLOR`. Packages for macOS (Apple Silicon), Linux (x86_64, aarch64)
+website (yuhao-metrics), bit for bit. Every cell of the per-scheme tables opens the website's
+pop-up details (searchable, copyable); `c` downloads a built-in scheme's code table and recomputes
+it in memory; the scheme-settings page edits parameters and recomputes; the code-table page
+previews parsed and raw tables; `e` exports a scheme byte-identical to the website's export;
+`--format=json|table` prints results headless like the website CLI; the league selection and opened
+files are remembered between runs. Honours `NO_COLOR`. Packages for macOS (Apple Silicon), Linux (x86_64, aarch64)
 and Windows (x86_64); Homebrew and Scoop.
