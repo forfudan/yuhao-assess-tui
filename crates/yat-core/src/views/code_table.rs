@@ -5,7 +5,8 @@ use super::*;
 /// 一頁最多列這麼多條；再多就要搜索。
 pub const TABLE_SHOWN: usize = 1000;
 
-pub fn code_table(s: &Scheme, query: &str) -> Doc {
+/// `raw`：看碼表原檔的每一行（網站的「文件預覽」），不看解析結果。
+pub fn code_table(s: &Scheme, query: &str, raw: bool) -> Doc {
     let mut d = Doc::default();
     d.dim("碼表解析成每個字的全碼、簡碼與帶選重的編碼。各項測評都從這幾張表算。");
     d.blank();
@@ -41,16 +42,17 @@ pub fn code_table(s: &Scheme, query: &str) -> Doc {
             .join("、")
     };
     d.text(format!(
-        "解析出 {} 個字符 · {} · 全碼 {} · 簡碼 {}",
+        "解析出 {} 個字符 · 全碼 {} · 簡碼 {}",
         grouped(det.parsed_chars as i64),
-        if det.has_words {
-            "包含詞語數據"
-        } else {
-            "僅單字"
-        },
         dist(&det.code_lengths[0]),
         dist(&det.code_lengths[1]),
     ));
+    if det.skipped_lines > 0 {
+        d.dim(format!(
+            "原檔另有 {} 行不是單個漢字（詞語、符號、擴展區以外的字），各項測評不計。",
+            grouped(det.skipped_lines as i64)
+        ));
+    }
     if !det.selection_key_conflicts.is_empty() {
         d.warn(format!(
             "選重鍵 {} 同時也是編碼用鍵，實際輸入時會衝突。",
@@ -58,6 +60,52 @@ pub fn code_table(s: &Scheme, query: &str) -> Doc {
         ));
     }
     d.blank();
+    d.push(Block::Choice {
+        label: "顯示".into(),
+        options: vec!["解析結果".into(), "原檔".into()],
+        chosen: Some(raw as usize),
+        keys: "t".into(),
+    });
+    if raw {
+        // 網站：按字面找，大小寫照舊。
+        let matched: Vec<(usize, &String)> = det
+            .source_lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| query.is_empty() || l.contains(query))
+            .collect();
+        let total = det.source_lines.len();
+        d.dim(match (query.is_empty(), matched.len() > TABLE_SHOWN) {
+            (true, true) => format!(
+                "原檔共 {} 行，列前 {TABLE_SHOWN} 行。/ 搜索行內容。",
+                grouped(total as i64)
+            ),
+            (true, false) => format!("原檔共 {} 行。/ 搜索行內容。", grouped(total as i64)),
+            (false, _) => format!(
+                "「{query}」在 {} 行裏出現{}。Esc 清除搜索。",
+                grouped(matched.len() as i64),
+                if matched.len() > TABLE_SHOWN {
+                    format!("，列前 {TABLE_SHOWN} 行")
+                } else {
+                    String::new()
+                }
+            ),
+        });
+        d.push(Block::Table(Table {
+            columns: vec![right("行號"), left("內容")],
+            rows: matched
+                .iter()
+                .take(TABLE_SHOWN)
+                .map(|(i, l)| {
+                    vec![
+                        Cell::toned((i + 1).to_string(), Tone::Dim),
+                        Cell::new((*l).clone()),
+                    ]
+                })
+                .collect(),
+        }));
+        return d;
+    }
     let q = query.to_lowercase();
     let hit = |e: &crate::compute::Entry| {
         q.is_empty()

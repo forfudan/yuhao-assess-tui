@@ -192,12 +192,14 @@ pub struct Details {
     pub short_ranks: Vec<Vec<ShortRank>>,
     /// 碼表裏的每個字，全碼表次序。
     pub entries: Vec<Entry>,
-    /// 碼表裏有沒有詞（多於一個字的條目）。
-    pub has_words: bool,
+    /// 碼表原檔裏沒收的行（詞語、符號、擴展區以外的字）有幾行：測評只用單個漢字。
+    pub skipped_lines: usize,
     /// `[全碼，簡碼]` 加選重鍵表裏每一個編碼的平均長度（網站鍵位熱力模擬標點用）。
     pub average_code_length: [f64; 2],
     /// 選重鍵同時又是編碼用鍵的那幾個（網站首頁的「選重鍵衝突」）。
     pub selection_key_conflicts: Vec<String>,
+    /// 碼表原檔的每一行（解碼後；網站碼表解析頁的「文件預覽」）。
+    pub source_lines: Vec<String>,
     /// 解析出的字數與碼長分佈（網站「碼表解析」頁那幾個數）：`[0 全碼，1 簡碼]` 各一張
     /// （碼長, 字數），碼長從小到大。
     pub parsed_chars: usize,
@@ -417,7 +419,19 @@ pub fn assess(
     archive["元數據"]["更新時間"] = json!(now);
     archive["測評結果"] = Value::Object(results);
     progress("詳情");
-    let details = details(&t, &params, inputs, &ranked);
+    let mut details = details(&t, &params, inputs, &ranked);
+    details.source_lines = decode_table_bytes(table)
+        .lines()
+        .map(str::to_string)
+        .collect();
+    // 解析器只收單個漢字：空行、註釋以外的行，減去收下的，就是沒收的。
+    let content = details
+        .source_lines
+        .iter()
+        .map(|l| l.trim_start_matches('\u{feff}').trim())
+        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with("//"))
+        .count();
+    details.skipped_lines = content.saturating_sub(raw.entries.len());
     Ok(Assessed { archive, details })
 }
 
@@ -579,7 +593,6 @@ fn details(
             short_with_selection: first_code(&t.short_with_selection, &e.character),
         })
         .collect();
-    let has_words = entries.iter().any(|e| e.character.chars().count() > 1);
     let average = |table: &CodeTable| {
         let (mut sum, mut n) = (0usize, 0usize);
         for e in table.iter() {
@@ -624,12 +637,13 @@ fn details(
         examples,
         short_ranks,
         entries,
-        has_words,
+        skipped_lines: 0,
         average_code_length: [
             average(&t.full_with_selection),
             average(&t.short_with_selection),
         ],
         selection_key_conflicts,
+        source_lines: Vec::new(),
         parsed_chars: t.full.len(),
         code_lengths: [lengths(&t.full), lengths(&t.short)],
     }

@@ -153,7 +153,8 @@ fn every_view_builds_for_every_scheme() {
         views::dynamic_selection(x);
         views::maximum_candidates(x);
         views::speed_equivalent(x);
-        views::code_table(x, "a");
+        views::code_table(x, "a", false);
+        views::code_table(x, "a", true);
         // 沒有碼表：要碼表的格打得開，說怎麼取碼表；不要碼表的照常列。
         for a in yat_core::app::Analysis::ALL {
             let doc = match a {

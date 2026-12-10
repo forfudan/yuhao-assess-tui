@@ -80,6 +80,7 @@ pub fn bindings() -> Vec<(Key, Action)> {
         (Char('s'), Sort),
         (Char(' '), ToggleShown),
         (Char('a'), ToggleAll),
+        (Char('x'), Remove),
         (Char('p'), TogglePunctuation),
         (Char('r'), NextReference),
         (Char('R'), PrevReference),

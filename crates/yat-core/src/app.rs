@@ -166,6 +166,8 @@ pub struct App {
     pub clipboard: Option<String>,
     /// 連續當量直方圖上的游標（第幾箱）；`None` 是沒開。
     pub bin: Option<usize>,
+    /// 碼表解析：看原檔而不是解析結果。
+    pub raw_table: bool,
 }
 
 impl App {
@@ -207,6 +209,7 @@ impl App {
             sampling: Default::default(),
             clipboard: None,
             bin: None,
+            raw_table: false,
         }
     }
 
@@ -336,6 +339,10 @@ impl App {
                 let n = league::FREQUENCIES.len();
                 self.frequency = (self.frequency + n - 1) % n;
             }
+            Action::ToggleCode if self.view() == View::Single(Analysis::Table) => {
+                self.raw_table = !self.raw_table;
+                self.main_scroll = 0;
+            }
             Action::ToggleCode => {
                 self.code = match self.code {
                     Code::Full => Code::Short,
@@ -354,6 +361,7 @@ impl App {
                     }
                 }
             }
+            Action::Remove => self.remove_scheme(),
             Action::ToggleAll => {
                 if self.focus == Panel::Schemes {
                     let all = self.shown.iter().all(|&v| v);
@@ -580,6 +588,35 @@ impl App {
         let mut d = crate::views::drill(self.selected()?, a, row, col)?;
         d.filter(&self.query);
         Some(d)
+    }
+
+    /// 從清單裏拿掉選中的方案（只限這一次加進來的：本地、重算；內置的不拿）。
+    fn remove_scheme(&mut self) {
+        if self.focus != Panel::Schemes {
+            return;
+        }
+        let Some(s) = self.selected() else { return };
+        if s.origin == crate::archive::Origin::Builtin {
+            self.say("內置方案拿不掉；要它不進聯賽表，按空格", true);
+            return;
+        }
+        if self.busy.is_some() {
+            self.say("還有一件在跑，等它跑完", true);
+            return;
+        }
+        let i = self.scheme;
+        let name = crate::league::marked_name(s);
+        self.schemes.remove(i);
+        self.shown.remove(i);
+        self.reference = match self.reference {
+            Some(r) if r == i => None,
+            Some(r) if r > i => Some(r - 1),
+            r => r,
+        };
+        self.scheme = i.min(self.schemes.len().saturating_sub(1));
+        self.drill = None;
+        self.detail_scroll = 0;
+        self.say(format!("拿掉了 {name}"), false);
     }
 
     /// 「方案設置」裏 Enter：開關與選項直接換，其餘開輸入框。
@@ -839,7 +876,7 @@ impl App {
         };
         match analysis {
             Analysis::Settings => views::scheme_settings(s),
-            Analysis::Table => views::code_table(s, &self.query),
+            Analysis::Table => views::code_table(s, &self.query, self.raw_table),
             Analysis::Static => views::static_duplicates(s),
             Analysis::Dynamic => views::dynamic_selection(s),
             Analysis::Candidates => views::maximum_candidates(s),

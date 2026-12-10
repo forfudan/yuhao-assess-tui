@@ -542,12 +542,14 @@ fn detail(buf: &mut Buffer, app: &mut App, rect: Rect) {
         };
         lines.extend(wrap(
             &format!(
-                "解析出 {} 字（{}）· 全碼 {} · 簡碼 {}",
+                "解析出 {} 字{} · 全碼 {} · 簡碼 {}",
                 yat_core::format::grouped(det.parsed_chars as i64),
-                if det.has_words {
-                    "包含詞語數據"
-                } else {
-                    "僅單字"
+                match det.skipped_lines {
+                    0 => String::new(),
+                    n => format!(
+                        "（另有 {} 行詞語等不計）",
+                        yat_core::format::grouped(n as i64)
+                    ),
                 },
                 dist(&det.code_lengths[0]),
                 dist(&det.code_lengths[1])
@@ -645,6 +647,12 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
     let mut hints: Vec<Action> = vec![Action::Focus(Panel::Schemes)];
     if app.focus == Panel::Schemes {
         hints.extend([Action::ToggleShown, Action::ToggleAll]);
+        if app
+            .selected()
+            .is_some_and(|s| s.origin != yat_core::archive::Origin::Builtin)
+        {
+            hints.push(Action::Remove);
+        }
     }
     let table = app.selected().is_some_and(|s| s.details.is_some());
     let recompute = app
@@ -677,7 +685,9 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
                 hints.push(Action::Enter);
             }
             match a {
-                yat_core::app::Analysis::Table if table => hints.push(Action::Search),
+                yat_core::app::Analysis::Table if table => {
+                    hints.extend([Action::Search, Action::ToggleCode])
+                }
                 yat_core::app::Analysis::Heatmap => {
                     hints.extend([Action::ToggleCode, Action::TogglePunctuation])
                 }
@@ -703,6 +713,7 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
     hints.extend([Action::Help, Action::Quit]);
     let on_chart = app.view() == View::Single(yat_core::app::Analysis::Continuous);
     let on_settings = app.view() == View::Single(yat_core::app::Analysis::Settings);
+    let on_table = app.view() == View::Single(yat_core::app::Analysis::Table);
     let mut line: Line = Vec::new();
     for a in hints {
         let keys = match a {
@@ -719,10 +730,12 @@ fn status(buf: &mut Buffer, app: &App, rect: Rect) {
             Action::Right => "換列",
             Action::Sort => "排序",
             Action::NextFrequency => "字頻",
+            Action::ToggleCode if on_table => "原檔",
             Action::ToggleCode => "全碼/簡碼",
             Action::TogglePunctuation => "標點",
             Action::ToggleShown => "進出對比",
             Action::ToggleAll => "全選",
+            Action::Remove => "拿掉",
             Action::NextTier => "檔位",
             Action::NextReference => "參考",
             Action::NextWindow => "窗口",

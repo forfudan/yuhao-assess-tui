@@ -31,6 +31,8 @@ pub enum Action {
     ToggleShown,
     /// 方案欄：全選／只留游標這一個。
     ToggleAll,
+    /// 方案欄：拿掉這一次加進來的方案（本地、重算）。
+    Remove,
     /// 重算選中的方案：抓碼表（或重讀本地碼表與配置）再算。
     Recompute,
     /// 在主表的清單裏搜索（彈出的詳情清單、碼表）。
@@ -101,6 +103,7 @@ impl Action {
             Action::Sort => "sort",
             Action::ToggleShown => "scheme.toggle",
             Action::ToggleAll => "scheme.toggle-all",
+            Action::Remove => "scheme.remove",
             Action::Recompute => "recompute",
             Action::Search => "search",
             Action::Open => "open",
@@ -135,7 +138,7 @@ impl Action {
             Action::Back => "關詳情／清搜索／回側欄",
             Action::NextFrequency => "下一份字頻",
             Action::PrevFrequency => "上一份字頻",
-            Action::ToggleCode => "全碼／簡碼（出簡）",
+            Action::ToggleCode => "全碼／簡碼（出簡）；碼表解析：解析結果／原檔",
             Action::TogglePunctuation => "鍵位熱力：模擬標點開／關",
             Action::NextReference => "連續當量：下一個參考方案",
             Action::PrevReference => "連續當量：上一個參考方案",
@@ -144,6 +147,7 @@ impl Action {
             Action::Sort => "按這一列排序（升→降→原序）",
             Action::ToggleShown => "方案欄：這個方案進／出聯賽表",
             Action::ToggleAll => "方案欄：全部進聯賽表／只留這一個",
+            Action::Remove => "方案欄：拿掉打開或重算出來的方案",
             Action::Recompute => "重算選中的方案（抓碼表，或重讀本地碼表與配置）",
             Action::Search => "搜索彈出的清單或碼表",
             Action::Open => "打開方案存檔或碼表",

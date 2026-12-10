@@ -318,3 +318,58 @@ fn editing_a_builtin_copies_it_and_recomputes_the_copy_with_the_new_parameters()
     );
     assert!(copy.details.is_some());
 }
+
+#[test]
+fn lines_that_are_not_single_characters_are_counted_and_the_source_is_previewable() {
+    let mut config = yat_core::jsonc::parse(yat_core::load::SCHEME_TEMPLATE).unwrap();
+    config["元數據"]["方案名"] = "玩具".into();
+    let table = format!("# 註釋\n{TOY}詞語\tcy\nab\tx\n");
+    let done =
+        yat_core::compute::assess(table.as_bytes(), &config, &inputs(), None, &mut |_| {}).unwrap();
+    assert_eq!(done.details.skipped_lines, 2, "詞語一行、非漢字一行");
+    let scheme = Scheme {
+        key: "toy".into(),
+        name: "玩具".into(),
+        group: String::new(),
+        origin: Origin::Computed("toy.txt".into()),
+        archive: Archive { raw: done.archive },
+        details: Some(Arc::new(done.details)),
+        source: Default::default(),
+    };
+    let rows = |d: &yat_core::doc::Doc| -> Vec<Vec<String>> {
+        d.blocks
+            .iter()
+            .filter_map(|b| match b {
+                yat_core::doc::Block::Table(t) => Some(
+                    t.rows
+                        .iter()
+                        .map(|r| r.iter().map(|c| c.text.clone()).collect())
+                        .collect::<Vec<_>>(),
+                ),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    };
+    let raw = yat_core::views::code_table(&scheme, "詞語", true);
+    assert_eq!(
+        rows(&raw),
+        vec![vec!["22".to_string(), "詞語\tcy".to_string()]]
+    );
+}
+
+#[test]
+fn only_schemes_added_this_session_can_be_removed() {
+    let mut extra = toy_scheme();
+    extra.origin = Origin::Computed("x.txt".into());
+    let mut app = App::new(vec![toy_scheme(), extra, toy_scheme()]);
+    app.reference = Some(2);
+    app.focus = yat_core::action::Panel::Schemes;
+    app.apply(yat_core::action::Action::Remove);
+    assert_eq!(app.schemes.len(), 3, "內置的拿不掉");
+    app.scheme = 1;
+    app.apply(yat_core::action::Action::Remove);
+    assert_eq!(app.schemes.len(), 2);
+    assert_eq!(app.shown.len(), 2);
+    assert_eq!(app.reference, Some(1), "參考方案的下標跟着挪");
+}

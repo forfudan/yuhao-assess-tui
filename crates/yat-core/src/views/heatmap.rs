@@ -221,6 +221,37 @@ pub fn heatmap(s: &Scheme, short: bool, simulate: bool) -> Doc {
         },
     }));
     d.blank();
+    // 網站滑鼠懸停每顆鍵看到的精確百分比：按頻率排好，兩位小數。
+    let mut exact: Vec<(String, f64)> = KEY_ROWS
+        .iter()
+        .flatten()
+        .map(|k| k.to_string())
+        .chain(["space".to_string(), "'".to_string()])
+        .map(|k| {
+            let (f, count) = key_frequency(&dist, &k, simulate.0, simulate.1);
+            (k, if count > 0.0 { f } else { 0.0 })
+        })
+        .filter(|(_, f)| to_fixed(*f * 100.0, 2) != "0.00")
+        .collect();
+    exact.sort_by(|a, b| b.1.total_cmp(&a.1));
+    d.heading("各鍵頻率（兩位小數，高到低）");
+    for chunk in exact.chunks(10) {
+        d.text(
+            chunk
+                .iter()
+                .map(|(k, f)| {
+                    let label = if k == "space" {
+                        "空格".to_string()
+                    } else {
+                        k.to_uppercase()
+                    };
+                    format!("{label} {}", percent(*f, 2))
+                })
+                .collect::<Vec<_>>()
+                .join("  "),
+        );
+    }
+    d.blank();
     let st = hand_stats(&dist);
     let p = |x: f64| format!("{}%", to_fixed(x, 1));
     d.heading("統計分析");

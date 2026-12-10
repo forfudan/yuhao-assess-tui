@@ -178,7 +178,8 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
     assert_eq!(det.entries[0].full, "deee");
     assert_eq!(det.entries[0].short, "d");
     assert_eq!(det.entries[0].short_with_selection, "d_");
-    assert!(!det.has_words);
+    assert_eq!(det.skipped_lines, 0);
+    assert_eq!(det.source_lines.len(), 20);
     assert_eq!(det.equivalence[0].len(), 4);
     assert_eq!(det.short_ranks.len(), 5);
     assert!(det.average_code_length[0] > det.average_code_length[1]);
@@ -227,7 +228,7 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
             }
         }
     }
-    let table = yat_core::views::code_table(&scheme, "yyyy");
+    let table = yat_core::views::code_table(&scheme, "yyyy", false);
     let rows: Vec<_> = table
         .blocks
         .iter()
