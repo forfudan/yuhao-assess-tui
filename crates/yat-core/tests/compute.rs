@@ -81,9 +81,10 @@ fn recomputed_archives_match_the_website() {
         let stored: Value = serde_json::from_slice(&std::fs::read(&archive).unwrap()).unwrap();
         let mut config = stored.clone();
         config.as_object_mut().unwrap().remove("測評結果");
-        let got = yat_core::compute::assess(&table, &config, &inputs, &mut |_| {})
-            .expect(key)
-            .archive;
+        let got =
+            yat_core::compute::assess(&table, &config, &inputs, Default::default(), &mut |_| {})
+                .expect(key)
+                .archive;
         // 碼表元數據重算過：哈希與網站同一個算法，應與存檔那一份相同。
         assert_eq!(
             got["碼表元數據"]["哈希值"], stored["碼表元數據"]["哈希值"],
@@ -128,13 +129,33 @@ fn a_toy_table_goes_through_the_whole_pipeline() {
     let mut odd = config.clone();
     odd["碼表元數據"] = serde_json::json!("製表符");
     odd["方案參數"]["最大碼長"] = serde_json::json!("4");
-    let got = yat_core::compute::assess(table.as_bytes(), &odd, &inputs, &mut |_| {})
-        .unwrap()
-        .archive;
+    let got = yat_core::compute::assess(
+        table.as_bytes(),
+        &odd,
+        &inputs,
+        Default::default(),
+        &mut |_| {},
+    )
+    .unwrap()
+    .archive;
     assert_eq!(got["碼表元數據"]["總字符數"], 10);
     odd["方案參數"]["最大碼長"] = serde_json::json!("四");
-    assert!(yat_core::compute::assess(table.as_bytes(), &odd, &inputs, &mut |_| {}).is_err());
-    let done = yat_core::compute::assess(table.as_bytes(), &config, &inputs, &mut |_| {}).unwrap();
+    assert!(yat_core::compute::assess(
+        table.as_bytes(),
+        &odd,
+        &inputs,
+        Default::default(),
+        &mut |_| {}
+    )
+    .is_err());
+    let done = yat_core::compute::assess(
+        table.as_bytes(),
+        &config,
+        &inputs,
+        Default::default(),
+        &mut |_| {},
+    )
+    .unwrap();
     // 玩具碼表的全碼兩兩不同：最大候選是 1，不列「最擠的編碼」（不然每個編碼都並列）。
     assert!(done.details.crowded.is_empty());
     assert_eq!(done.details.selections.len(), 5);

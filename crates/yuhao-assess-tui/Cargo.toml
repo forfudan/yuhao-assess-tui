@@ -15,3 +15,4 @@ path = "src/main.rs"
 yat-core = { path = "../yat-core" }
 yat-data = { path = "../yat-data" }
 yat-tui = { path = "../yat-tui" }
+yuhao-metrics-core = { path = "../../../yuhao-metrics/rust/core" }

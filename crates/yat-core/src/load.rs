@@ -93,10 +93,11 @@ pub fn computed(
     table: &std::path::Path,
     config: &serde_json::Value,
     inputs: &crate::inputs::Inputs,
+    sampling: yuhao_metrics_core::continuous::SamplingOptions,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Scheme, String> {
     let bytes = std::fs::read(table).map_err(|e| format!("{}：{e}", table.display()))?;
-    let done = crate::compute::assess(&bytes, config, inputs, progress)
+    let done = crate::compute::assess(&bytes, config, inputs, sampling, progress)
         .map_err(|e| format!("{}：{e}", table.display()))?;
     let archive = Archive { raw: done.archive };
     let stem = table

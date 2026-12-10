@@ -22,6 +22,8 @@ yuhao-assess-tui — 宇浩測評的終端版
   --ambiguous=MODE    歧義寬度的字：auto（問終端，默認）／wide／narrow
   --scheme=配置       碼表的方案配置（JSONC：與存檔同形，少「測評結果」）
   --scheme-template   印一份方案配置模板
+  --window=字數       現算連續當量的窗口長度（默認 100，與存檔可比）
+  --samples=次數      現算連續當量的抽樣次數（默認 20000）
   --data-dir=目錄     改讀這個目錄的 schemes.json、schemes/*.json 與 assess/*
                       （也可以設環境變量 YAT_DATA_DIR）
   -V, --version       版本
@@ -38,6 +40,7 @@ struct Args {
     ambiguous: String,
     data_dir: Option<PathBuf>,
     scheme: Option<PathBuf>,
+    sampling: yuhao_metrics_core::continuous::SamplingOptions,
     files: Vec<PathBuf>,
 }
 
@@ -48,6 +51,7 @@ fn parse_args() -> Result<Option<Args>, String> {
         ambiguous: "auto".into(),
         data_dir: std::env::var_os("YAT_DATA_DIR").map(PathBuf::from),
         scheme: None,
+        sampling: Default::default(),
         files: Vec::new(),
     };
     for arg in std::env::args().skip(1) {
@@ -75,6 +79,18 @@ fn parse_args() -> Result<Option<Args>, String> {
         } else if arg == "--scheme-template" {
             print!("{}", yat_core::load::SCHEME_TEMPLATE);
             return Ok(None);
+        } else if let Some(v) = arg.strip_prefix("--window=") {
+            a.sampling.window = v
+                .parse()
+                .ok()
+                .filter(|n| (2..=10_000).contains(n))
+                .ok_or("--window 要是 2 到 10000 的整數")?;
+        } else if let Some(v) = arg.strip_prefix("--samples=") {
+            a.sampling.samples = v
+                .parse()
+                .ok()
+                .filter(|n| (1..=1_000_000).contains(n))
+                .ok_or("--samples 要是 1 到 1000000 的整數")?;
         } else if let Some(v) = arg.strip_prefix("--scheme=") {
             a.scheme = Some(PathBuf::from(v));
         } else if let Some(v) = arg.strip_prefix("--data-dir=") {
@@ -117,13 +133,19 @@ fn main() -> ExitCode {
             }
             let started = std::time::Instant::now();
             yat_core::load::config_for(f, args.scheme.as_deref()).and_then(|config| {
-                yat_core::load::computed(f, &config, inputs.as_ref().unwrap(), &mut |step| {
-                    eprintln!(
-                        "[{:>5.1}s] {}：{step}",
-                        started.elapsed().as_secs_f64(),
-                        f.display()
-                    );
-                })
+                yat_core::load::computed(
+                    f,
+                    &config,
+                    inputs.as_ref().unwrap(),
+                    args.sampling,
+                    &mut |step| {
+                        eprintln!(
+                            "[{:>5.1}s] {}：{step}",
+                            started.elapsed().as_secs_f64(),
+                            f.display()
+                        );
+                    },
+                )
             })
         } else {
             yat_core::load::local(f)

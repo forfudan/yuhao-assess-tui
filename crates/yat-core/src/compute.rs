@@ -153,10 +153,12 @@ pub struct Example {
     pub weighted_difference: f64,
 }
 
+/// `sampling`：連續當量的窗口長度、抽樣次數與種子（網站缺省 100 字、20 000 次、20260801）。
 pub fn assess(
     table: &[u8],
     config: &Value,
     inputs: &Inputs,
+    sampling: SamplingOptions,
     progress: &mut dyn FnMut(&str),
 ) -> Result<Assessed, String> {
     let mut params = Params::from_config(config)?;
@@ -327,7 +329,7 @@ pub fn assess(
     progress("連續文本當量");
     results.insert(
         "連續文本當量".into(),
-        continuous(&t, &params, inputs, &now)?,
+        continuous(&t, &params, inputs, sampling, &now)?,
     );
 
     // 碼表元數據換成這一張碼表的（配置若是從舊存檔來的，哈希與時間都是那一張的）。
@@ -509,10 +511,10 @@ fn continuous(
     t: &yuhao_metrics_core::table_text::DerivedTables,
     params: &Params,
     inputs: &Inputs,
+    options: SamplingOptions,
     now: &str,
 ) -> Result<Value, String> {
     // 每一次都從同一個種子起（網站也是），所以各口徑抽到的是同一批窗口。
-    let options = SamplingOptions::default();
     let full = first_codes(&t.full_with_selection);
     let short = first_codes(&t.short_with_selection);
     let run = |codes: &HashMap<String, String>| {

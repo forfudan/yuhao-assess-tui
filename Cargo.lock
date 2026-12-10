@@ -830,6 +830,7 @@ dependencies = [
  "yat-core",
  "yat-data",
  "yat-tui",
+ "yuhao-metrics-core",
 ]
 
 [[package]]
