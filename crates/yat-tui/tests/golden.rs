@@ -26,9 +26,9 @@ fn single_views() {
     check("dynamic", "2jjjjjjjj", 130, 40);
     check("candidates", "2jjjjjjjjj", 120, 40);
     check("speed", "2jjjjjjjjjj", 120, 40);
-    check("short-code", "2jjjjjjjjjjj", 120, 40);
-    check("heatmap-short", "2Gk3t", 120, 44);
-    check("continuous", "2G", 120, 44);
+    check("short-code", "2jjjjjjjjjjjj", 120, 40);
+    check("heatmap-short", "2G3t", 120, 44);
+    check("continuous", "2Gkk", 120, 44);
 }
 
 #[test]

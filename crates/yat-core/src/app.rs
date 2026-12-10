@@ -13,7 +13,7 @@ pub enum View {
     Single(Analysis),
 }
 
-/// 單個方案的七項分析，照網站側欄的順序。
+/// 單個方案的七項分析。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Analysis {
     Static,
@@ -26,14 +26,15 @@ pub enum Analysis {
 }
 
 impl Analysis {
+    /// 照網站側欄的順序（`Sidebar.tsx`）：連續當量排在速度當量後面。
     pub const ALL: [Analysis; 7] = [
         Analysis::Static,
         Analysis::Dynamic,
         Analysis::Candidates,
         Analysis::Speed,
+        Analysis::Continuous,
         Analysis::ShortCode,
         Analysis::Heatmap,
-        Analysis::Continuous,
     ];
 
     pub fn label(self) -> &'static str {

@@ -10,7 +10,7 @@ fn shot_of(app: &mut yat_core::app::App, keys: &str, w: u16, h: u16) -> String {
 fn every_small_size_draws_without_panicking() {
     for w in (20..=40u16).step_by(2) {
         for h in 8..=18u16 {
-            for keys in ["", "2G", "2jjjjjjj", "4G", "?"] {
+            for keys in ["", "2G", "2Gkk", "2jjjjjjj", "4G", "?"] {
                 shot_of(&mut common::app(), keys, w, h);
             }
         }
@@ -52,7 +52,7 @@ fn tier_presses_never_land_on_a_missing_tier() {
             .map(str::to_string)
             .unwrap()
     };
-    assert!(frame(&mut app, "2G").contains("[全部]"));
+    assert!(frame(&mut app, "2Gkk").contains("[全部]"));
     assert!(frame(&mut app, "[").contains("[前 100]"));
     assert!(frame(&mut app, "]").contains("[全部]"));
     assert!(frame(&mut app, "]").contains("[前 25]"));

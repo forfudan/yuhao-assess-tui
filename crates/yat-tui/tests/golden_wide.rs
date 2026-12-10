@@ -9,5 +9,5 @@ fn ambiguous_wide_frames() {
     assert_eq!(yat_tui::width::str_width("†‡"), 4);
     assert!(yat_tui::width::needs_a_second_cell("│"));
     common::check("wide-league", "2jjjjj3lllss", 120, 40);
-    common::check("wide-continuous", "2G", 120, 44);
+    common::check("wide-continuous", "2Gkk", 120, 44);
 }
