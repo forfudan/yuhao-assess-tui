@@ -219,7 +219,7 @@ pub fn dynamic_selection(s: &Scheme, frequency: usize, short: bool) -> Doc {
                         Cell::new((i + 1).to_string()),
                         Cell::new(x.character.clone()),
                         Cell::new(x.code.clone()),
-                        Cell::new(to_fixed(x.frequency * 10000.0, 4)),
+                        Cell::new(to_fixed(x.frequency * 10000.0, 2)),
                         Cell::toned(x.candidates.join(" "), Tone::Dim),
                     ]
                 })
@@ -324,15 +324,39 @@ pub fn maximum_candidates(s: &Scheme) -> Doc {
         }
     }
     // 網站點「展開全部」看得到的那一份。
-    d.blank();
-    d.heading("對應編碼（全部）");
-    for (key, name) in CANDIDATE_ROWS {
-        let codes = crate::league::as_str_list(sec.get(key).and_then(|r| r.get("編碼列表")));
-        if codes.len() > 3 {
-            d.text(format!("{name}（{} 個）：{}", codes.len(), codes.join(" ")));
+    let long: Vec<(&str, Vec<String>)> = CANDIDATE_ROWS
+        .iter()
+        .map(|(key, name)| {
+            (
+                *name,
+                crate::league::as_str_list(sec.get(*key).and_then(|r| r.get("編碼列表"))),
+            )
+        })
+        .filter(|(_, codes)| codes.len() > 3)
+        .collect();
+    if !long.is_empty() {
+        d.blank();
+        d.heading("對應編碼（全部）");
+        for (name, codes) in long {
+            d.text(format!(
+                "{name}（{} 個）：{}",
+                codes.len(),
+                capped(&codes, CODES_SHOWN)
+            ));
         }
     }
     d
+}
+
+/// 一串編碼最多列這麼多個（最大候選是 1 的方案，每個編碼都並列，可以上萬個）。
+pub const CODES_SHOWN: usize = 300;
+
+/// 前 `n` 個，後面寫「…共 N 個」。
+pub fn capped(items: &[String], n: usize) -> String {
+    match items.len() > n {
+        true => format!("{} …共 {} 個", items[..n].join(" "), items.len()),
+        false => items.join(" "),
+    }
 }
 
 // ── 速度當量 ────────────────────────────────────────────────────────────
@@ -433,10 +457,10 @@ pub fn speed_equivalent(s: &Scheme, frequency: usize, short: bool) -> Doc {
                         Cell::new(x.character.clone()),
                         Cell::new(x.full.clone()),
                         Cell::new(x.short.clone()),
-                        Cell::new(to_fixed(x.full_equivalent, 3)),
-                        Cell::new(to_fixed(x.short_equivalent, 3)),
-                        Cell::new(to_fixed(x.frequency * 10000.0, 4)),
-                        Cell::new(to_fixed(x.weighted_difference * 10000.0, 4)),
+                        Cell::new(to_fixed(x.full_equivalent, 4)),
+                        Cell::new(to_fixed(x.short_equivalent, 4)),
+                        Cell::new(to_fixed(x.frequency * 10000.0, 2)),
+                        Cell::new(to_fixed(x.weighted_difference, 6)),
                     ]
                 })
                 .collect();
@@ -449,7 +473,7 @@ pub fn speed_equivalent(s: &Scheme, frequency: usize, short: bool) -> Doc {
                     right("全碼當量"),
                     right("簡碼當量"),
                     right("字頻（‱）"),
-                    right("加權當量差（‱）"),
+                    right("加權當量差"),
                 ],
                 rows,
             }));

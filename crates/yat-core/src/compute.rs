@@ -408,22 +408,29 @@ fn details(
         .map(|f| examples(t, f, selection_keys, &inputs.equiv))
         .collect();
     let all = CumulativeCharset::ALL[CumulativeCharset::ALL.len() - 1];
-    let crowded = maximum_candidates(&t.full, |c| all.contains(c, Some(&inputs.charsets)))
-        .codes
-        .into_iter()
-        .map(|code| {
-            let chars = t
-                .full
-                .iter()
-                .filter(|e| {
-                    e.codes.first() == Some(&code)
-                        && all.contains(&e.character, Some(&inputs.charsets))
-                })
-                .map(|e| e.character.clone())
-                .collect();
-            (code, chars)
-        })
-        .collect();
+    // 最大候選只有 1（沒有重碼）時每個編碼都並列，列出來沒有意思，也會是幾萬行。
+    let max = maximum_candidates(&t.full, |c| all.contains(c, Some(&inputs.charsets)));
+    let crowded = if max.max_candidates <= 1 {
+        Vec::new()
+    } else {
+        // 一趟按首碼分組（網站點編碼時列的是全碼表上這個編碼的全部字）。
+        let mut by_code: HashMap<&str, Vec<String>> = HashMap::new();
+        for e in t.full.iter() {
+            if let Some(code) = e.codes.first() {
+                by_code
+                    .entry(code.as_str())
+                    .or_default()
+                    .push(e.character.clone());
+            }
+        }
+        max.codes
+            .into_iter()
+            .map(|code| {
+                let chars = by_code.get(code.as_str()).cloned().unwrap_or_default();
+                (code, chars)
+            })
+            .collect()
+    };
     Details {
         selections,
         crowded,

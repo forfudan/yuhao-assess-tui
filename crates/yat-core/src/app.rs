@@ -167,10 +167,10 @@ impl App {
                 Action::Help | Action::Back | Action::Quit => self.help = false,
                 Action::Down => self.help_scroll += 1,
                 Action::Up => self.help_scroll = self.help_scroll.saturating_sub(1),
-                Action::PageDown | Action::Bottom => self.help_scroll += 10,
-                Action::PageUp | Action::Top => {
-                    self.help_scroll = self.help_scroll.saturating_sub(10)
-                }
+                Action::PageDown => self.help_scroll += 10,
+                Action::PageUp => self.help_scroll = self.help_scroll.saturating_sub(10),
+                Action::Bottom => self.help_scroll = usize::MAX / 2,
+                Action::Top => self.help_scroll = 0,
                 _ => {}
             }
             return;

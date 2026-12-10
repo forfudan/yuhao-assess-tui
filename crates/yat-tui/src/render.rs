@@ -35,6 +35,13 @@ pub fn wrap(text: &str, style: Style, width: usize) -> Vec<Line> {
     let mut used = 0;
     for g in text.graphemes(true) {
         let w = grapheme_width(g);
+        // 溢出的正好是空格：就在這裏折，空格丟掉。
+        if g == " " && used + w > width && !cur.is_empty() {
+            out.push(vec![Span::new(cur.concat(), style)]);
+            cur.clear();
+            used = 0;
+            continue;
+        }
         if used + w > width && !cur.is_empty() {
             // 這一行裏最後一個空格之後的那一截搬到下一行，前提是它不到半行。
             let cut = cur.iter().rposition(|x| *x == " ");
@@ -392,6 +399,12 @@ mod wrap_tests {
         for l in &got {
             assert!(crate::width::str_width(l) <= 16);
         }
+    }
+
+    #[test]
+    fn a_space_at_the_edge_is_where_the_line_breaks() {
+        let got = texts(wrap("aaaa bbbb", Style::default(), 4));
+        assert_eq!(got, vec!["aaaa", "bbbb"]);
     }
 
     #[test]

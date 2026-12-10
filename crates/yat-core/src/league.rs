@@ -423,7 +423,7 @@ pub fn cell_detail(s: &Scheme, kind: Kind, freq: &str, code: Code, column: usize
                             .map(js_number)
                             .unwrap_or("-".into()),
                         codes.len(),
-                        codes.join(" ")
+                        crate::views::capped(&codes, crate::views::CODES_SHOWN)
                     ));
                 }
             }

@@ -102,8 +102,11 @@ pub fn mouse(app: &mut App, seats: &Seats, kind: MouseEventKind, x: u16, y: u16)
     let Some((rect, p)) = panel else { return };
     // 幫助頁開着時鍵都不動狀態，點擊也一樣：點一下只是關掉它。
     if app.help {
-        if matches!(kind, MouseEventKind::Down(_)) {
-            app.help = false;
+        match kind {
+            MouseEventKind::Down(_) => app.help = false,
+            MouseEventKind::ScrollDown => app.apply(Action::Down),
+            MouseEventKind::ScrollUp => app.apply(Action::Up),
+            _ => {}
         }
         return;
     }
