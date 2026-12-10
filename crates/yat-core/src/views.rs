@@ -1095,15 +1095,16 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         let st = stat?;
         Some((num(st.get("平均數"))?, num(st.get("標準差"))?))
     };
-    let full_ref = ref_of(refc.and_then(|r| get(r, &["統計", "全碼加選重"])));
-    let short_ref = if tiered && ch.reference.is_some() {
-        ref_of(
-            refc.and_then(|r| r.get("簡碼分檔"))
-                .and_then(|t| get(t, &[ch.frequency, tier, "統計"])),
-        )
+    // 參考方案同一口徑的整份統計（Δ 表要用），以及它的 μ、σ（畫曲線用）。
+    let full_ref_stat = refc.and_then(|r| get(r, &["統計", "全碼加選重"]));
+    let short_ref_stat = if tiered && ch.reference.is_some() {
+        refc.and_then(|r| r.get("簡碼分檔"))
+            .and_then(|t| get(t, &[ch.frequency, tier, "統計"]))
     } else {
-        ref_of(refc.and_then(|r| get(r, &["統計", "全部簡碼加選重"])))
+        refc.and_then(|r| get(r, &["統計", "全部簡碼加選重"]))
     };
+    let full_ref = ref_of(full_ref_stat);
+    let short_ref = ref_of(short_ref_stat);
 
     // 兩張圖共用的橫軸範圍。
     let mut lo = Stat(full).f("最小值");
@@ -1207,6 +1208,51 @@ pub fn continuous(s: &Scheme, ch: ContinuousChoice) -> Doc {
         ],
         rows: table,
     }));
+    // 與參考方案逐項相減：兩條分佈疊着看的那個比較，在文字裏就是這幾個差。負的是比參考快。
+    if let Some(name) = &ref_name {
+        let pairs = [
+            ("全碼加選重", Some(full), full_ref_stat),
+            (short_title.as_str(), short, short_ref_stat),
+        ];
+        let rows: Vec<Vec<Cell>> = pairs
+            .iter()
+            .filter_map(|(label, cur, theirs)| {
+                let (cur, theirs) = (Stat((*cur)?), Stat((*theirs)?));
+                let mut row = vec![Cell::new(*label)];
+                for k in ["平均數", "中位數", "九零分位數", "九零條件分位數", "標準差"]
+                {
+                    let delta = cur.f(k) - theirs.f(k);
+                    let text = format!(
+                        "{}{}",
+                        if delta > 0.0 { "+" } else { "" },
+                        to_fixed(delta, 3)
+                    );
+                    let tone = match delta {
+                        x if x < -0.0005 => Tone::Grade(Grade::Medium),
+                        x if x > 0.0005 => Tone::Warn,
+                        _ => Tone::Normal,
+                    };
+                    row.push(Cell::toned(text, tone));
+                }
+                Some(row)
+            })
+            .collect();
+        if !rows.is_empty() {
+            d.blank();
+            d.heading(format!("與{name}相比（本方案 − {name}，負的是更快）"));
+            d.push(Block::Table(Table {
+                columns: vec![
+                    left("口徑"),
+                    right("Δ平均數"),
+                    right("Δ中位數"),
+                    right("Δ90% VaR"),
+                    right("Δ90% CVaR"),
+                    right("Δσ"),
+                ],
+                rows,
+            }));
+        }
+    }
     d.blank();
     let words = num(full.get("語料字數")).unwrap_or(0.0);
     let mut foot = format!(
