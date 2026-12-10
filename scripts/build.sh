@@ -29,8 +29,15 @@ if [[ ! -d "$ROOT/../yuhao-metrics/rust/core" ]]; then
   exit 1
 fi
 cargo build --release --locked -p yuhao-assess-tui
-cp "target/release/yuhao-assess-tui$EXE" "$ROOT/yuhao-assess-tui$EXE"
-echo "==> $ROOT/yuhao-assess-tui${EXE}（$("$ROOT/yuhao-assess-tui$EXE" --version)）"
+# ⚠️ 先拷到旁邊再 mv 換掉，別直接 cp 蓋上去：macOS 記着跑過的那個檔的代碼簽名，
+# 原地蓋寫後簽名對不上，下一次執行當場被 SIGKILL（「Killed: 9」）。mv 換成新的 inode。
+cp "target/release/yuhao-assess-tui${EXE}" "$ROOT/.yuhao-assess-tui${EXE}.new"
+mv -f "$ROOT/.yuhao-assess-tui${EXE}.new" "$ROOT/yuhao-assess-tui${EXE}"
+if ! version="$("$ROOT/yuhao-assess-tui${EXE}" --version)"; then
+  echo "!! $ROOT/yuhao-assess-tui${EXE} 跑不起來" >&2
+  exit 1
+fi
+echo "==> $ROOT/yuhao-assess-tui${EXE}（${version}）"
 
 link_one() {
   local dir="$1" name="$2" link="$1/$2$EXE"
@@ -40,7 +47,7 @@ link_one() {
     return 0
   fi
   if [[ "$WINDOWS" == 1 ]]; then
-    cp "$ROOT/yuhao-assess-tui$EXE" "$link"
+    cp "$ROOT/yuhao-assess-tui${EXE}" "$link.new" && mv -f "$link.new" "$link"
   else
     ln -sfn "$ROOT/yuhao-assess-tui" "$link"
   fi
