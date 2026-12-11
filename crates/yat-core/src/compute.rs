@@ -4,9 +4,9 @@
 //! （`scripts/recompute-schemes.mts` ＋ `src/cli/analyzer.ts`），結果排成存檔的形狀，
 //! 交給原有的視圖。**只在記憶體裏，不寫回任何檔。**
 //!
-//! 與網站唯一的差：庫的 CJK 區塊是 Unicode 18（擴展 D 多一個 U+2B81E 𫠞），網站的
-//! `cjkBlocks.json` 還是 17。所以「到CJK擴D」起的理論字符數多一；碼表裏真有 𫠞 的
-//! （如天碼）連實際字符數、重碼字數、總字符數也多一。
+//! 庫與網站的 `cjkBlocks.json` 都是 Unicode 18（擴展 D 止於 U+2B81E 𫠞）。自帶的存檔
+//! 卻還是按 17 算的，所以現算與存檔相比，「到CJK擴D」起的理論字符數多一；碼表裏真有 𫠞
+//! 的（如天碼）連實際字符數、重碼字數、總字符數也多一。存檔按 18 重算之後這個差就沒了。
 
 use std::collections::{HashMap, HashSet};
 

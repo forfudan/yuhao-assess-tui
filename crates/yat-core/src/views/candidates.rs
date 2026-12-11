@@ -1,6 +1,7 @@
 //! 候選個數。
 
 use super::*;
+use yuhao_metrics_core::charset::CumulativeCharset;
 
 /// （存檔鍵, 顯示名），照網站候選個數頁的順序（`MaximumCandidatesPage.tsx`）。
 const CANDIDATE_ROWS: [(&str, &str); 14] = [
@@ -72,8 +73,10 @@ pub fn maximum_candidates(s: &Scheme) -> Doc {
     d.dim("Enter 看這一行的全部編碼與每個編碼上的字（字要碼表）。");
     if let Some(n) = num(sec.get("字符數")) {
         d.dim(format!(
-            "本方案累計收録 {} 個漢字（CJK 基本區到擴展 J 區共 101,984 個漢字）",
-            grouped(n as i64)
+            "本方案累計收録 {} 個漢字（CJK 基本區到擴展 J 區共 {} 個漢字）",
+            grouped(n as i64),
+            // 網站從 cjkBlocks.json 派生；這裏從庫的同一張區塊表派生。
+            grouped(CumulativeCharset::ToJ.theoretical_size(None) as i64)
         ));
     }
     d.dim("最大候選項個數評估輸入法的選字體驗，數值越小表示翻頁次數越少，檢字效率越高。計算考慮了：一、單字全碼和指定字符集，統計每個編碼對應的漢字數量；二、取所有編碼中候選項個數的最大值作爲該字符集的評估指標。");

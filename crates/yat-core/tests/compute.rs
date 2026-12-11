@@ -108,7 +108,7 @@ fn recomputed_archives_match_the_website() {
         );
         // 連續當量的分佈格點也算在內，一家一兩千到上萬個數；太少就是沒比到東西。
         assert!(seen > 1000, "{key} 只比了 {seen} 個數");
-        // 唯一已知的差：網站的 cjkBlocks.json 還是 Unicode 17（擴D 止於 U+2B81E 之前一格），
+        // 唯一已知的差：自帶的存檔還是按 Unicode 17 算的（擴D 止於 U+2B81E 之前一格），
         // 庫裏是 18，所以「到CJK擴D」起各字集的理論字符數多一、覆蓋率跟着動。這四家碼表裏
         // 都沒有 𫠞，所以實際字符數不受影響（天碼有，見 compute.rs 的模塊說明）。
         if fresh.is_none() {
