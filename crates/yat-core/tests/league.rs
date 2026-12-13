@@ -29,14 +29,14 @@ fn static_counts_read_the_archive_verbatim() {
     let t = league::table(&s, Kind::StaticCount, "知乎簡體", Code::Full);
     assert_eq!(t.columns[0], "GB2312");
     let ling = row(&t, "yuhao-ling", &s);
-    // 存檔：GB2312 全碼重碼字數 382，到CJK擴J 67084。
-    assert_eq!(ling.cells[0].text, "382");
-    assert_eq!(ling.cells[6].text, "67084");
+    // 存檔：GB2312 全碼重碼字數 384，到CJK擴J 67054。
+    assert_eq!(ling.cells[0].text, "384");
+    assert_eq!(ling.cells[6].text, "67054");
     let t = league::table(&s, Kind::StaticSelections, "知乎簡體", Code::Full);
-    // 選重個數 = 字數 − 組數：382 − 184 = 198；67084 − 22562 = 44,522。
+    // 選重個數 = 字數 − 組數：384 − 185 = 199；67054 − 22569 = 44,485。
     let ling = row(&t, "yuhao-ling", &s);
-    assert_eq!(ling.cells[0].text, "198");
-    assert_eq!(ling.cells[6].text, "44,522");
+    assert_eq!(ling.cells[0].text, "199");
+    assert_eq!(ling.cells[6].text, "44,485");
 }
 
 #[test]

@@ -34,7 +34,7 @@ fn heatmap_statistics_match_the_site() {
     let fingers: Vec<&str> = t[2].rows[0].iter().map(|c| c.text.as_str()).collect();
     assert_eq!(
         fingers,
-        ["5.1%", "11.2%", "12.0%", "24.6%", "0.0%", "23.8%", "11.1%", "9.4%", "2.7%"]
+        ["5.2%", "11.1%", "12.1%", "24.6%", "0.0%", "23.8%", "11.1%", "9.4%", "2.7%"]
     );
     let d = views::heatmap(ling, true, true);
     let fingers: Vec<String> = tables(&d)[2].rows[0]
@@ -43,7 +43,7 @@ fn heatmap_statistics_match_the_site() {
         .collect();
     assert_eq!(
         fingers,
-        ["6.9%", "10.8%", "14.1%", "20.1%", "0.0%", "24.9%", "11.6%", "10.0%", "1.5%"]
+        ["6.9%", "10.7%", "14.1%", "20.2%", "0.0%", "25.0%", "11.6%", "10.0%", "1.5%"]
     );
 }
 
@@ -88,18 +88,18 @@ fn rebinning_matches_the_site_for_ling_against_joy() {
     let dist = views::unpack_distribution(&full["分佈"]);
     let total: f64 = dist.iter().map(|(_, c)| c).sum();
     assert_eq!(total, 20000.0);
-    let (lo, hi) = (1.249698795180725, 1.3939189189189203);
+    let (lo, hi) = (1.2508474576271214, 1.3939189189189203);
     let (smooth, raw, _) = views::rebin(&dist, 56, lo, hi);
     let want = [
-        2., 0., 5., 6., 6., 21., 19., 39., 42., 97., 163., 158., 285., 229., 428., 441., 736.,
-        886., 681., 1189., 839., 1460., 1014., 1572., 1454., 946., 1252., 822., 1052., 618., 755.,
-        700., 347., 487., 214., 263., 170., 166., 139., 72., 78., 35., 45., 25., 10., 9., 4., 9.,
-        2., 3., 0., 0., 3., 0., 0., 2.,
+        1., 1., 8., 4., 9., 24., 19., 57., 45., 120., 117., 238., 341., 251., 481., 471., 847.,
+        559., 1098., 784., 1310., 1497., 1025., 1553., 977., 1369., 825., 1191., 674., 863., 741.,
+        441., 542., 287., 291., 185., 225., 96., 145., 93., 56., 42., 32., 24., 10., 8., 4., 9.,
+        4., 1., 0., 0., 3., 0., 0., 2.,
     ];
     assert_eq!(raw, want);
     assert_eq!(
         &smooth[..10],
-        &[1.5, 1.75, 4.0, 5.75, 9.75, 16.75, 24.5, 34.75, 55.0, 99.75]
+        &[1.0, 2.75, 5.25, 6.25, 11.5, 19.0, 29.75, 44.5, 66.75, 100.5]
     );
 }
 
@@ -127,7 +127,7 @@ fn the_shared_range_comes_from_both_charts_and_the_reference() {
             _ => None,
         })
         .unwrap();
-    assert_eq!(h.min, 1.249698795180725);
+    assert_eq!(h.min, 1.2508474576271214);
     assert_eq!(h.max, 1.3939189189189203);
 }
 
@@ -138,10 +138,10 @@ fn short_code_rows_stop_where_the_site_stops() {
     let t = tables(&d)[0];
     let ns: Vec<&str> = t.rows.iter().map(|r| r[0].text.as_str()).collect();
     assert_eq!(ns, ["0", "5", "10", "25", "50", "75", "100", "150", "200"]);
-    assert_eq!(t.rows[0][1].text, "3.646");
-    // N=200 那一行，臺標與古籍與上一行相同，留空。
+    assert_eq!(t.rows[0][1].text, "3.644");
+    // N=200 那一行，臺標與上一行相同，留空；古籍這一版起不同了，寫出來。
     assert_eq!(t.rows[8][3].text, "");
-    assert_eq!(t.rows[8][4].text, "");
+    assert_eq!(t.rows[8][4].text, "3.407");
     assert_eq!(t.rows[8][5].text, "3.186");
 }
 

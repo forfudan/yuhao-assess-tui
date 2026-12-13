@@ -64,14 +64,11 @@ fn recomputed_archives_match_the_website() {
     };
     let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data");
     let inputs = yat_core::inputs::load(|n| std::fs::read(data.join(n)).ok()).expect("輸入");
-    // 存檔與今天的碼表同一份的幾家（靈明、卿雲、靈明五碼的碼表比存檔新）。
-    // `YAT_PARITY_ARCHIVES=<目錄>`：改拿那個目錄裏的存檔比（如網站剛重算、還沒進本倉的那一份），
-    // 那時不再放過擴D 那一格，天碼也一起比——兩邊都是 Unicode 18 就該逐數相同。
+    // 存檔與今天的碼表同一份的幾家（靈明、卿雲、靈明五碼的碼表比存檔新）。天碼的碼表裏有
+    // U+2B81E 𫠞，所以它連實際字符數也比得出來，一併比。
+    // `YAT_PARITY_ARCHIVES=<目錄>`：改拿那個目錄裏的存檔比（如網站剛重算、還沒進本倉的那一份）。
     let fresh = std::env::var_os("YAT_PARITY_ARCHIVES").map(PathBuf::from);
-    let keys: &[&str] = match fresh {
-        Some(_) => &["wubi-86", "moling", "wubi-866", "snow-qingyun", "sky"],
-        None => &["wubi-86", "moling", "wubi-866", "snow-qingyun"],
-    };
+    let keys: &[&str] = &["wubi-86", "moling", "wubi-866", "snow-qingyun", "sky"];
     for &key in keys {
         let table = std::fs::read(tables.join(format!("{key}.txt"))).expect(key);
         let archive = match &fresh {
@@ -108,14 +105,6 @@ fn recomputed_archives_match_the_website() {
         );
         // 連續當量的分佈格點也算在內，一家一兩千到上萬個數；太少就是沒比到東西。
         assert!(seen > 1000, "{key} 只比了 {seen} 個數");
-        // 唯一已知的差：自帶的存檔還是按 Unicode 17 算的（擴D 止於 U+2B81E 之前一格），
-        // 庫裏是 18，所以「到CJK擴D」起各字集的理論字符數多一、覆蓋率跟着動。這四家碼表裏
-        // 都沒有 𫠞，所以實際字符數不受影響（天碼有，見 compute.rs 的模塊說明）。
-        if fresh.is_none() {
-            out.retain(|p| {
-                !(p.contains("到CJK擴") && (p.contains("理論字符數") || p.contains("字集覆蓋率")))
-            });
-        }
         assert!(
             out.is_empty(),
             "{key} 與存檔不同 {} 處：\n{}",
