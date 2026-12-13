@@ -25,3 +25,8 @@ cp "$src/public/settings/equivTable.json" "$here/data/assess/"
 cp "$src/public/texts/literature.txt" "$here/data/assess/"
 echo "抄了 $(ls "$here"/data/schemes/*.json | wc -l | tr -d ' ') 份存檔"
 git -C "$here" diff --stat -- data/ || true
+# 存檔一變，畫面上的數就變：金樣幀與 README 那一幀要跟着重生成，否則 CI 紅。
+# 兩支 README 測試共用一個檔，所以單執行緒跑。
+if ! git -C "$here" diff --quiet -- data/; then
+  echo "==> 存檔變了。提交前重生成金樣幀：UPDATE_GOLDEN=1 cargo test -p yat-tui -- --test-threads=1"
+fi
